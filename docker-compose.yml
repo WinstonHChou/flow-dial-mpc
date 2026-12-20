@@ -18,3 +18,29 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
+
+  flow-dial-gui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: flow-dial-mpc:cuda12
+    ipc: host
+    network_mode: host
+    environment:
+      - XLA_PYTHON_CLIENT_PREALLOCATE=false
+      - JAX_COMPILATION_CACHE_DIR=/workspace/.jax_cache
+      - DISPLAY=${DISPLAY:-:0}
+      - MUJOCO_GL=glfw
+      - XAUTHORITY=/tmp/.Xauthority
+    volumes:
+      - ./repro_out:/workspace/repro_out
+      - ./.jax_cache_docker:/workspace/.jax_cache
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - ${XAUTHORITY:-~/.Xauthority}:/tmp/.Xauthority:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

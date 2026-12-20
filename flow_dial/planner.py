@@ -185,6 +185,7 @@ class HeadlessDIALPlanner:
         self,
         n_steps: int,
         exec_env: Optional[Any] = None,
+        record_qpos: bool = False,
     ) -> Callable:
         """Build a JIT-compiled closed-loop Gaussian DIAL-MPC episode runner (wc2975).
 
@@ -258,6 +259,9 @@ class HeadlessDIALPlanner:
                     "plan_mean_rew": plan_mean_rew,
                     "plan_max_rew": plan_max_rew,
                 }
+                if record_qpos:
+                    step_log["qpos"] = state_next.pipeline_state.q
+                    step_log["qvel"] = state_next.pipeline_state.qd
                 return (state_next, rng_c, Y_next, Y_exec_next), step_log
 
             _, logs = jax.lax.scan(
@@ -441,6 +445,7 @@ class HeadlessDIALPlanner:
         sample_deltas_fn: Callable,
         rho: float = 0.5,
         exec_env: Optional[Any] = None,
+        record_qpos: bool = False,
     ) -> Callable:
         """Build a Flow-DIAL episode runner replacing fraction `rho` of iter-0 draws (wc2975).
 
@@ -556,6 +561,9 @@ class HeadlessDIALPlanner:
                     "elite_diversity": div0,
                     "flow_weight_share": fw0,
                 }
+                if record_qpos:
+                    step_log["qpos"] = state_next.pipeline_state.q
+                    step_log["qvel"] = state_next.pipeline_state.qd
                 return (state_next, curr_base, rng_c, Y_next, Y_exec_next), step_log
 
             _, logs = jax.lax.scan(
@@ -589,6 +597,7 @@ class HeadlessDIALPlanner:
         sample_deltas_fn: Callable,
         n_avg: int = 1,
         exec_env: Optional[Any] = None,
+        record_qpos: bool = False,
     ) -> Callable:
         """Execute flow proposals directly without online rollouts (`B_step = 0`) (wc2975).
 
@@ -659,6 +668,9 @@ class HeadlessDIALPlanner:
                     ),
                     "torso_z": x.pos[torso_idx, 2],
                 }
+                if record_qpos:
+                    step_log["qpos"] = state_next.pipeline_state.q
+                    step_log["qvel"] = state_next.pipeline_state.qd
                 return (state_next, curr_base, rng_c, Y_next), step_log
 
             _, logs = jax.lax.scan(

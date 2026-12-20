@@ -41,7 +41,8 @@ flow-dial-mpc/
 │   ├── reproduce.sh            # Unified containerized reproduction runner (smoke/eval/full)
 │   ├── run_train.sh            # Zero-intervention main TRAINING script
 │   ├── run_eval.sh             # Zero-intervention main INFERENCE / TESTING script
-│   └── verify_repro.py         # Artifact and 79-cell metric verification script
+│   ├── verify_repro.py         # Artifact and 79-cell metric verification script
+│   └── visualize_mujoco.py     # Interactive MuJoCo 3D viewer for all policies on benchmark ICs
 ├── checkpoints/                # Trained flow checkpoints & training histories
 ├── data/
 │   ├── benchmarks/             # nominal_50.npz, mismatch_25.npz (frozen IC sets)
@@ -49,7 +50,7 @@ flow-dial-mpc/
 │   └── teacher/                # Teacher shards + val_probes (bundled in .tgz; gitignored on GitHub)
 ├── figures/                    # Generated publication figures (PNG + PDF)
 ├── Dockerfile                  # CUDA 12 multi-arch image (amd64 / arm64)
-└── docker-compose.yml          # GPU-enabled container launcher
+└── docker-compose.yml          # GPU-enabled container launcher (headless `flow-dial` & X11 `flow-dial-gui`)
 ```
 
 ## Authorship & Files Touched (`wc2975`)
@@ -57,7 +58,7 @@ flow-dial-mpc/
 All source files in this repository were written from scratch by **Winston Wei-Han Chou (`wc2975`)**; upstream open-source libraries (including `LeCAR-Lab/dial-mpc`) are installed unmodified as external dependencies. Every authored file includes `wc2975` author tags along with docstrings detailing inputs, outputs, and algorithmic steps (searchable via `grep -rn "wc2975" flow_dial/ scripts/`):
 
 - **Core library (`flow_dial/`):** `__init__.py`, `config.py`, `env.py`, `benchmarks.py`, `features.py`, `flow_model.py`, `planner.py`, `metrics.py`.
-- **Experiment, plotting, & orchestration scripts (`scripts/`):** `__init__.py`, `reproduce_native_trot.py`, `eval_baseline.py`, `collect_data.py`, `train_flow.py`, `eval_offline.py`, `eval_nominal.py`, `eval_mismatch.py`, `plot_baseline.py`, `plot_offline.py`, `plot_nominal.py`, `plot_mismatch.py`, `verify_repro.py`, `run_train.sh`, `run_eval.sh`, `reproduce.sh`.
+- **Experiment, plotting, & orchestration scripts (`scripts/`):** `__init__.py`, `reproduce_native_trot.py`, `eval_baseline.py`, `collect_data.py`, `train_flow.py`, `eval_offline.py`, `eval_nominal.py`, `eval_mismatch.py`, `plot_baseline.py`, `plot_offline.py`, `plot_nominal.py`, `plot_mismatch.py`, `verify_repro.py`, `visualize_mujoco.py`, `run_train.sh`, `run_eval.sh`, `reproduce.sh`.
 - **Packaging & containerization:** `Dockerfile`, `docker-compose.yml`, `pyproject.toml`, `requirements.txt`, `README.md`.
 
 ## Open-Source Software & Data Provenance
@@ -185,6 +186,83 @@ python -m scripts.plot_nominal
 python -m scripts.plot_mismatch
 ```
 
+## Interactive MuJoCo Policy Viewer
+
+`scripts/visualize_mujoco.py` launches a live `mujoco.viewer` window to inspect any policy (`gauss`, `gauss_best`, `flow_rho25`, `flow_rho50`, `flow_rho75`, `flow_rho100`, `flow_cold_rho50`, `direct_flow`, `direct_flow_cold`) on the frozen benchmark initial conditions (`nominal_50.npz` or `mismatch_25.npz`) under `nominal`, `prior_shift`, or `model_error` regimes. Policies are rolled out in MJX on demand and cached in memory so switching policies or revisiting ICs is instantaneous.
+
+### Option A: Docker (Docker Compose or `docker run` with X11 Forwarding)
+
+#### With Docker Compose (recommended)
+
+`docker-compose.yml` defines a dedicated `flow-dial-gui` service pre-configured with GPU passthrough, `MUJOCO_GL=glfw`, host X11 socket/`XAUTHORITY` mounts, and a persistent `.jax_cache_docker` cache:
+
+```bash
+# Build (if not already built):
+docker compose build flow-dial-gui
+
+# List benchmark ICs (no display needed):
+docker compose run --rm flow-dial python -m scripts.visualize_mujoco --list-ics
+
+# Nominal benchmark — default 5 core policies (switch with keys 1-5 or N/P):
+docker compose run --rm flow-dial-gui \
+  python -m scripts.visualize_mujoco --policies default --budget B128 --ic-idx 0
+
+# +5 kg payload model-error demo (0 kg planner, +5 kg robot; IC #0 @ B128):
+docker compose run --rm flow-dial-gui \
+  python -m scripts.visualize_mujoco --regime model_error \
+    --policies gauss,flow_rho50,flow_cold_rho50,direct_flow --budget B128 --ic-idx 0
+
+# All 9 policies (add --preload to roll out all policies on the initial IC up front):
+docker compose run --rm flow-dial-gui \
+  python -m scripts.visualize_mujoco --policies all --budget B256 --ic-idx 3
+```
+
+#### With `docker run` directly
+
+If you prefer plain `docker run` (overriding the image's default headless `MUJOCO_GL=osmesa`):
+
+```bash
+XAUTH_FILE="${XAUTHORITY:-$HOME/.Xauthority}"
+
+docker run --rm --gpus all --ipc=host --net=host \
+  -e DISPLAY="${DISPLAY:-:0}" \
+  -e MUJOCO_GL=glfw \
+  -e XAUTHORITY=/tmp/.Xauthority \
+  -v /tmp/.X11-unix:/tmp/.X11-unix:rw \
+  -v "${XAUTH_FILE}:/tmp/.Xauthority:ro" \
+  -v "$(pwd)/.jax_cache_docker:/workspace/.jax_cache" \
+  flow-dial-mpc:cuda12 \
+  python -m scripts.visualize_mujoco --policies default --budget B128 --ic-idx 0
+```
+
+> **Note:** If your X11 setup does not use an `Xauthority` file, run `xhost +local:docker` on the host before launching (and `xhost -local:docker` afterward), and drop the `XAUTHORITY` mount/env var. For headless verification without a display, use `docker compose run --rm flow-dial python -m scripts.visualize_mujoco --no-viewer ...`.
+
+### Option B: Local (Conda / Virtualenv)
+
+With your local `flow-dial` (or `mpc_ws`) environment activated:
+
+```bash
+# Inspect available benchmark ICs and target velocity commands:
+python -m scripts.visualize_mujoco --list-ics
+
+# Nominal benchmark — default 5 core policies (gauss, flow_rho50, flow_cold_rho50, direct_flow, direct_flow_cold):
+python -m scripts.visualize_mujoco --policies default --budget B128 --ic-idx 0
+
+# +5 kg payload model-error comparison:
+python -m scripts.visualize_mujoco --regime model_error \
+  --policies gauss,flow_rho50,flow_cold_rho50,direct_flow --budget B128 --ic-idx 0
+
+# All 9 policies (add --preload to roll out every policy on the initial IC before opening the window):
+python -m scripts.visualize_mujoco --policies all --budget B256 --ic-idx 3
+```
+
+### Viewer Controls & Overlays
+
+- **Switch policy / IC:** `1`–`9` select policy · `N` / `P` next/previous policy · `[` / `]` previous/next benchmark IC
+- **Playback:** `Space` pause/resume · `R` restart episode · `,` / `.` step frame backward/forward · `-` / `=` playback speed (`0.25x`–`2.0x`)
+- **Camera & HUD:** `T` toggle follow-camera vs free camera · `V` toggle velocity arrows · `H` print controls/status in terminal
+- **3D overlays:** Green arrow = commanded planar velocity · Blue arrow = actual planar velocity · Orange torso box = `+5 kg` payload (`prior_shift` / `model_error`) · Red sphere above torso = fall / termination detected.
+
 ## Script Execution Order & Detailed Arguments
 
 All experiment scripts live in `scripts/` and are invoked as Python modules (`python -m scripts.<name>`) in the following order:
@@ -203,6 +281,7 @@ All experiment scripts live in `scripts/` and are invoked as Python modules (`py
 | 8c | `scripts/plot_nominal.py` | Generate Fig. 4 (nominal curves/Pareto) & Fig. 5 (ablations) | `--baseline-json` (`data/results/baseline_dial.json`), `--nominal-json` (`data/results/nominal_summary.json`), `--primary-arm` (`flow_rho50`), `--fig-dir` (`figures`) |
 | 8d | `scripts/plot_mismatch.py` | Generate Fig. 6 (`+5 kg` payload mismatch 2×2 grid) | `--mismatch-json` (`data/results/mismatch_summary.json`), `--flow-arm` (`flow_rho50`), `--fig-dir` (`figures`) |
 | 9 | `scripts/verify_repro.py` | Verify artifact completeness & 79-cell 95% CI overlap | `--mode` (`smoke`\|`eval`\|`full`, required), `--out-dir` (required), `--ref-dir` (`data/results`) |
+| Opt | `scripts/visualize_mujoco.py` | Interactive MuJoCo 3D viewer for selectable policies on benchmark ICs | `--policies` (`default`\|`all`\|comma list), `--regime` (`nominal`\|`prior_shift`\|`model_error`), `--suite` (`auto`\|`nominal`\|`mismatch`), `--ic-idx` (`0`), `--budget` (`B256`), `--seed` (`0`), `--warm-ckpt`, `--cold-ckpt`, `--euler-steps` (`4`), `--preload`, `--speed` (`1.0`), `--no-loop`, `--no-arrows`, `--list-ics`, `--no-viewer` |
 
 ## Full Experiment Reproduction
 
