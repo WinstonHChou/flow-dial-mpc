@@ -7,12 +7,12 @@ Winston Wei-Han Chou (Columbia University)
 
 ## Overview
 
-Full-order sampling-based MPC (DIAL-MPC) for quadruped locomotion spends ~90% of per-step wall-clock time rolling out candidate trajectories through MuJoCo/MJX. This repository investigates replacing part of the first-iteration Gaussian proposal in DIAL-MPC with conditional flow-matching (CFM) priors over 4-knot spline control sequences (`48` dimensions) for Unitree Go2 trotting.
+Full-order sampling-based MPC (DIAL-MPC) for quadruped locomotion spends ~90.5% of per-step wall-clock time rolling out candidate trajectories through MuJoCo/MJX. This repository investigates replacing part of the first-iteration Gaussian proposal in DIAL-MPC with conditional optimal-transport flow-matching (OT-CFM) priors over the 3 free future knots (`36` dimensions) of the 4-knot spline control sequence (`Hnode = 3`, `12` joints) for Unitree Go2 trotting.
 
 We compare two flow parameterizations injected at iteration `i = 0` with mixture fraction `rho` (keeping the remaining `1 - rho` samples Gaussian and all subsequent diffusion iterations unchanged):
 
-- **`warm_residual`**: predicts residual spline corrections around the shifted warm-start control sequence (`a = y_opt - y_prev`), conditioned on robot state, velocity command, gait phase, and `y_prev`.
-- **`cold_absolute`**: predicts absolute spline knots (`a = y_opt`) directly from state, command, and gait phase without `y_prev`.
+- **`warm_residual`**: predicts 36-D residual spline knot corrections around the shifted warm-start sequence (`y_dial[1:] - y_ref[1:]`), conditioned on the 89-D robot state/command/gait-phase context plus the 48-D warm-start spline `y_ref` (`137`-D total).
+- **`cold_absolute`**: predicts 36-D absolute free spline knots (`y_dial[1:]`) directly from the 89-D state, command, and gait-phase context without `y_ref`.
 
 ## Repository Layout
 
@@ -80,13 +80,15 @@ docker compose build
 docker compose run --rm flow-dial bash scripts/reproduce.sh smoke
 ```
 
-Approximate wall-clock runtimes for `scripts/reproduce.sh` on a single NVIDIA GB10 (including cold XLA compilation into `.jax_cache_docker`):
+Wall-clock runtimes for `scripts/reproduce.sh` on a single NVIDIA GB10 (including cold XLA compilation into `.jax_cache_docker`):
 
-| Mode | Scope | Estimated Runtime |
+| Mode | Scope | Runtime (GB10) |
 | :--- | :--- | ---: |
-| `smoke` | End-to-end pipeline check (native repro, mini baseline/teacher/train/offline/nominal/mismatch, all 6 figures) | ~18–22 min |
-| `eval` | Full nominal (`50 ICs x 3 seeds`) + `+5 kg` mismatch (`25 ICs x 3 seeds`) evaluation using released checkpoints + figures & metric verification | ~6.5 hr |
-| `full` | Complete from-scratch reproduction (1,000 `B4098` teacher episodes ~4.1 hr, OT-CFM training ~2 min, full evaluation ~6.3 hr, figures & verification) | ~10.5–11 hr |
+| `smoke` | End-to-end 8-stage pipeline check (native repro, mini baseline/nominal/mismatch `2 ICs x 1 seed`, `20` teacher episodes at `N=512`, 5-epoch OT-CFM training + offline eval, all 6 figures, artifact check) | ~16–18 min cold (~12 min warm cache) |
+| `eval` | Full nominal (`50 ICs x 3 seeds`) + `+5 kg` mismatch (`25 ICs x 3 seeds`) evaluation using released checkpoints + all 6 figures & 79-cell metric verification | ~6.1 hr (measured) |
+| `full` | Complete from-scratch reproduction (`1,000` `B4098` teacher episodes ~4.1 hr, OT-CFM training + offline eval ~2 min, full evaluation ~6.1 hr, figures & verification) | ~10.5 hr (estimated) |
+
+**Logging, resumability, and verification:** `scripts/reproduce.sh` writes isolated artifacts to `repro_out/<mode>/` (without modifying `data/results/` or `checkpoints/`), logs full output to `repro_out/<mode>/repro.log`, and resumes automatically by skipping completed teacher/evaluation shards. Stage 7 runs `scripts/verify_repro.py` to check all expected files and figures and, in `eval`/`full` modes, verifies all 79 benchmark cells against `data/results/` via 95% cluster-bootstrap CI overlap plus absolute guardrails (`|dSucc| <= 10 pp`, `|dRMSE| <= 0.025` for `eval`; `12 pp` / `0.040` for `full`) to account for float32/XLA contact sensitivity across CUDA environments. Both `smoke` and `eval` (`79/79` cells passing 95% CI overlap) have been verified end-to-end inside `flow-dial-mpc:cuda12`.
 
 ### Option B: Conda / Virtualenv (Local)
 
@@ -96,7 +98,8 @@ Tested with Python 3.10, CUDA 12, and JAX 0.6.2.
 conda create -n flow-dial python=3.10 -y
 conda activate flow-dial
 
-# Install JAX with CUDA support matching your system (example for CUDA 12):
+# Pin packaging tools for legacy setup.py compatibility and install CUDA 12 JAX:
+pip install --upgrade "pip<26" "setuptools<76" wheel
 pip install "jax[cuda12]==0.6.2"
 
 # Install pinned dependencies and dial-mpc (clone + editable install required by upstream setup.py):
@@ -146,7 +149,7 @@ python -m scripts.eval_baseline --budgets B32,B64,B128,B256,B512,B1024,B2048,B40
 
 ### 3. Teacher Data Collection & Flow Training
 
-Collect 1,000 successful teacher episodes (`N=2048, L=2`, 200k state-action pairs) and train both flow parameterizations:
+Collect 1,000 successful teacher episodes (`N=2048, L=2`, ~200k state-action pairs at 199 transitions/episode) and train both flow parameterizations:
 
 ```bash
 python -m scripts.collect_data --target-success 1000 --out-dir data/teacher

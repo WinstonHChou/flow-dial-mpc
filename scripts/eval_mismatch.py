@@ -89,11 +89,7 @@ def run_regime_arm_budget(
     planner = HeadlessDIALPlanner(pcfg, planner_env)
     reset_batched = jax.jit(jax.vmap(exec_env.reset_with_ic, in_axes=(0, 0, 0, 0, 0)))
 
-    bs = (
-        (25 if kind == "direct" else auto_batch_size_mismatch(budget.nsample, n_ics))
-        if batch_size <= 0
-        else batch_size
-    )
+    bs = auto_batch_size_mismatch(budget.nsample, n_ics) if batch_size <= 0 else batch_size
     assert n_ics % bs == 0, f"n_ics={n_ics} must be divisible by batch_size={bs}"
 
     if kind == "direct":

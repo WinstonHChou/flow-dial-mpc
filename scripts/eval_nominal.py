@@ -294,11 +294,7 @@ def run_arm_budget(
             flush=True,
         )
 
-    bs = (
-        (25 if kind == "direct" else auto_batch_size(budget.nsample, n_ics))
-        if batch_size <= 0
-        else batch_size
-    )
+    bs = auto_batch_size(budget.nsample, n_ics) if batch_size <= 0 else batch_size
     assert n_ics % bs == 0, f"n_ics={n_ics} must be divisible by batch_size={bs}"
 
     if kind == "direct":

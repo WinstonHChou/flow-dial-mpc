@@ -56,14 +56,14 @@ if [[ "${MODE}" == "smoke" ]]; then
       --n-ics 2 --seeds 0 --budgets B64,B256,B4098 \
       --out-dir "${RES_DIR}"
 
-  # Stage 3: Mini teacher collection (10 successful episodes => 9 train + 1 val + 5 val probes)
+  # Stage 3: Mini teacher collection (20 successful episodes => ~18 train + ~2 val + 10 val probes)
   run_stage "stage3_collect_teacher" \
     python -m scripts.collect_data \
-      --target-success 10 --batch-size 5 --nsample 256 \
+      --target-success 20 --batch-size 5 --nsample 512 \
       --out-dir "${TEACHER_DIR}"
 
   # Stage 4: Train both OT-CFM parameterizations (5 epochs) + offline MJX eval
-  run_stage "stage4_train_and_offline" bash -c "
+  run_stage "stage4_train_and_offline" bash -euo pipefail -c "
     python -m scripts.train_flow --mode warm_residual --epochs 5 \
       --shard-dir '${TEACHER_DIR}/shards' --out-dir '${CKPT_DIR}'
     python -m scripts.train_flow --mode cold_absolute --epochs 5 \
@@ -77,7 +77,7 @@ if [[ "${MODE}" == "smoke" ]]; then
   "
 
   # Stage 5: Nominal Flow-DIAL subset using released checkpoints (2 ICs x 1 seed)
-  run_stage "stage5_nominal" bash -c "
+  run_stage "stage5_nominal" bash -euo pipefail -c "
     python -m scripts.eval_nominal --arm flow_rho50 --rho 0.50 \
       --ckpt checkpoints/flow_warm_residual.pkl \
       --n-ics 2 --seeds 0 --budgets B64,B256 \
@@ -99,7 +99,7 @@ if [[ "${MODE}" == "smoke" ]]; then
   "
 
   # Stage 6: +5 kg mismatch subset (2 ICs x 1 seed, both regimes)
-  run_stage "stage6_mismatch" bash -c "
+  run_stage "stage6_mismatch" bash -euo pipefail -c "
     for regime in prior_shift model_error; do
       python -m scripts.eval_mismatch --regime \"\${regime}\" --arm gauss \
         --n-ics 2 --seeds 0 --budgets B64,B256 --out-dir '${RES_DIR}'
@@ -134,7 +134,7 @@ else
         --target-success 1000 --batch-size 5 --nsample 2048 \
         --out-dir "${TEACHER_DIR}"
 
-    run_stage "stage4_train_and_offline" bash -c "
+    run_stage "stage4_train_and_offline" bash -euo pipefail -c "
       python -m scripts.train_flow --mode warm_residual \
         --shard-dir '${TEACHER_DIR}/shards' --out-dir '${CKPT_DIR}'
       python -m scripts.train_flow --mode cold_absolute \
@@ -159,7 +159,7 @@ else
     OFFLINE_JSON="data/results/offline_eval.json"
   fi
 
-  run_stage "stage5_nominal" bash -c "
+  run_stage "stage5_nominal" bash -euo pipefail -c "
     python -m scripts.eval_nominal --arm flow_rho50 --rho 0.50 --ckpt '${WARM_CKPT}' \
       --budgets B64,B128,B256,B512,B1024,B2048 \
       --out-dir '${RES_DIR}' --baseline-grids '${RES_DIR}/baseline_dial_grids.npz'
@@ -188,7 +188,7 @@ else
       --out-dir '${RES_DIR}' --baseline-grids '${RES_DIR}/baseline_dial_grids.npz'
   "
 
-  run_stage "stage6_mismatch" bash -c "
+  run_stage "stage6_mismatch" bash -euo pipefail -c "
     for regime in prior_shift model_error; do
       python -m scripts.eval_mismatch --regime \"\${regime}\" --arm gauss \
         --budgets B64,B128,B256,B512,B1024,B2048,B4098 --out-dir '${RES_DIR}'
@@ -212,7 +212,7 @@ else
 fi
 
 # Stage 7: Regenerate all 6 figures and verify outputs
-run_stage "stage7_plots_and_verify" bash -c "
+run_stage "stage7_plots_and_verify" bash -euo pipefail -c "
   python -m scripts.plot_baseline \
     --data-dir '${RES_DIR}' --budget-json '${RES_DIR}/baseline_dial.json' --fig-dir '${FIG_DIR}'
   python -m scripts.plot_offline \
