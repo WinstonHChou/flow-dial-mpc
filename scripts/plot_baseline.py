@@ -1,4 +1,7 @@
-"""Plot native Go2 trot profiling and Gaussian DIAL baseline budget curves."""
+"""Plot native Go2 trot profiling and Gaussian DIAL baseline budget curves.
+
+Author: Winston Wei-Han Chou (UNI: wc2975)
+"""
 
 import argparse
 import json
@@ -11,6 +14,19 @@ import numpy as np
 
 
 def setup_style():
+    """Configure publication-quality Matplotlib typography and grid defaults.
+
+    Author: wc2975
+
+    Inputs:
+        None.
+
+    Outputs:
+        None (mutates plt.rcParams in place).
+
+    Pseudo-code:
+        set font sizes, grid alpha, 180 dpi, and savefig tight bounding box
+    """
     plt.rcParams.update({
         "font.size": 10,
         "axes.titlesize": 11,
@@ -25,6 +41,22 @@ def setup_style():
 
 
 def plot_native_repro(data_dir: str = "data/results", fig_dir: str = "figures"):
+    """Generate Fig. 1 (native Go2 trot velocity tracking and per-step compute breakdown).
+
+    Author: wc2975
+
+    Inputs:
+        data_dir (str): Directory containing native_repro.npz and native_repro_summary.json.
+        fig_dir (str): Destination figure directory.
+
+    Outputs:
+        Writes fig1_native_repro.png and fig1_native_repro.pdf in fig_dir.
+
+    Pseudo-code:
+        load native_repro.npz and native_repro_summary.json
+        plot left panel: vx/vy tracking vs target over time; right panel: per-stage latency bar chart
+        save PNG and PDF figures to fig_dir
+    """
     npz_path = os.path.join(data_dir, "native_repro.npz")
     json_path = os.path.join(data_dir, "native_repro_summary.json")
     if not (os.path.exists(npz_path) and os.path.exists(json_path)):
@@ -104,6 +136,23 @@ def plot_native_repro(data_dir: str = "data/results", fig_dir: str = "figures"):
 def plot_budget_curves(
     json_path: str, fig_dir: str = "figures", out_prefix: str = "fig2_budget_curves"
 ):
+    """Generate Fig. 2 (Gaussian DIAL-MPC success rate, penalized RMSE, and step time vs B_step).
+
+    Author: wc2975
+
+    Inputs:
+        json_path (str): Path to baseline_dial.json.
+        fig_dir (str): Destination figure directory.
+        out_prefix (str): Output filename stem (default "fig2_budget_curves").
+
+    Outputs:
+        Writes <out_prefix>.png and <out_prefix>.pdf in fig_dir.
+
+    Pseudo-code:
+        load baseline_dial.json and extract ordered budgets B32..B4098 with 95% CIs
+        plot 3-panel figure: success %, penalized RMSE, and median latency vs log2(B_step)
+        save PNG and PDF figures to fig_dir
+    """
     if not os.path.exists(json_path):
         print(f"Skipping {out_prefix}: {json_path} not found.")
         return
@@ -217,6 +266,19 @@ def plot_budget_curves(
 
 
 def main():
+    """CLI entry point to regenerate Fig. 1 and Fig. 2 from saved baseline artifacts.
+
+    Author: wc2975
+
+    Inputs (CLI):
+        --data-dir (str), --fig-dir (str), --budget-json (str).
+
+    Outputs:
+        Generates fig1_native_repro.{png,pdf} and fig2_budget_curves.{png,pdf}.
+
+    Pseudo-code:
+        parse CLI arguments, configure style, call plot_native_repro() and plot_budget_curves()
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", default="data/results")
     parser.add_argument("--fig-dir", default="figures")

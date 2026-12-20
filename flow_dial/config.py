@@ -1,4 +1,7 @@
-"""Experiment and benchmark configurations."""
+"""Experiment and benchmark configurations for Flow-DIAL-MPC.
+
+Author: Winston Wei-Han Chou (UNI: wc2975)
+"""
 
 from dataclasses import dataclass
 from typing import Tuple
@@ -6,7 +9,19 @@ from typing import Tuple
 
 @dataclass(frozen=True)
 class BudgetSpec:
-    """Per-step trajectory evaluation budget: B_step = ndiffuse * (nsample + 1)."""
+    """Per-step trajectory evaluation budget: B_step = ndiffuse * (nsample + 1).
+
+    Author: wc2975
+
+    Inputs (attributes):
+        name (str): Human-readable budget label (e.g., "B32" .. "B4098").
+        nsample (int): Number of stochastic candidate rollouts per iteration.
+        ndiffuse (int): Number of DIAL-MPC diffusion iterations L per step.
+
+    Outputs (properties):
+        evals_per_iter (int): Total rollouts per iteration (nsample + 1, incl. mean).
+        b_step (int): Total rollouts per control step (ndiffuse * (nsample + 1)).
+    """
 
     name: str
     nsample: int
@@ -14,13 +29,46 @@ class BudgetSpec:
 
     @property
     def evals_per_iter(self) -> int:
+        """Author: wc2975.
+
+        Inputs:
+            self (BudgetSpec): Budget specification instance.
+
+        Outputs:
+            int: Candidate evaluations per diffusion iteration (nsample + 1).
+
+        Pseudo-code:
+            return self.nsample + 1  # stochastic proposals plus deterministic mean
+        """
         return self.nsample + 1
 
     @property
     def b_step(self) -> int:
+        """Author: wc2975.
+
+        Inputs:
+            self (BudgetSpec): Budget specification instance.
+
+        Outputs:
+            int: Total rollout evaluations per ordinary control step.
+
+        Pseudo-code:
+            return self.ndiffuse * (self.nsample + 1)
+        """
         return self.ndiffuse * (self.nsample + 1)
 
     def physics_steps_per_control_step(self, hsample: int) -> int:
+        """Author: wc2975.
+
+        Inputs:
+            hsample (int): Planning horizon length H in control steps.
+
+        Outputs:
+            int: Total MJX physics step evaluations per control step.
+
+        Pseudo-code:
+            return self.b_step * (hsample + 1)
+        """
         return self.b_step * (hsample + 1)
 
 
@@ -38,7 +86,14 @@ BUDGET_LADDER: Tuple[BudgetSpec, ...] = (
 
 @dataclass(frozen=True)
 class NativeReproConfig:
-    """Upstream unitree_go2_trot.yaml parameters (dial-mpc commit 871c84f)."""
+    """Upstream unitree_go2_trot.yaml parameters (dial-mpc commit 871c84f).
+
+    Author: wc2975
+
+    Inputs/Outputs:
+        Immutable dataclass holding the exact upstream Go2 trot rollout,
+        horizon (H=16, 5 knots), and diffusion hyperparameters for profiling.
+    """
 
     env_name: str = "unitree_go2_walk"
     seed: int = 0
@@ -65,7 +120,16 @@ class NativeReproConfig:
 
 @dataclass(frozen=True)
 class ControlledBenchmarkConfig:
-    """Shared velocity-tracking benchmark (H=20, 4 knots, L=2, 200 steps)."""
+    """Shared velocity-tracking benchmark (H=20, 4 knots, L=2, 200 steps).
+
+    Author: wc2975
+
+    Inputs/Outputs:
+        Immutable dataclass storing all controlled benchmark parameters:
+        horizon/spline geometry, velocity command ranges, IC perturbation
+        scales, +5 kg payload mismatch setting, success/penalty thresholds,
+        and cluster-bootstrap inference parameters.
+    """
 
     env_name: str = "unitree_go2_walk"
     n_steps: int = 200

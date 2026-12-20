@@ -1,4 +1,27 @@
 #!/usr/bin/env bash
+# End-to-end reproduction runner for Flow-DIAL-MPC (smoke, eval, or full modes).
+#
+# Author: Winston Wei-Han Chou (UNI: wc2975)
+#
+# Inputs:
+#   $1 (MODE):     "smoke" | "eval" | "full" (default: "smoke")
+#   $2 (OUT_ROOT): Output root directory (default: "repro_out/${MODE}")
+#   Optional env overrides in "eval" mode:
+#     WARM_CKPT, COLD_CKPT, WARM_TRAIN_JSON, COLD_TRAIN_JSON, OFFLINE_JSON
+#
+# Outputs:
+#   Isolated results, figures, checkpoints (smoke/full), repro.log under OUT_ROOT,
+#   and pass/fail status from scripts/verify_repro.py.
+#
+# Pseudo-code:
+#   Stage 0: verify JAX CUDA GPU visibility and package imports
+#   Stage 1: reproduce upstream native Go2 trot timing profile
+#   Stage 2: evaluate Gaussian DIAL-MPC baseline budget ladder
+#   Stage 3 (smoke/full): collect teacher trajectories and validation probes
+#   Stage 4 (smoke/full): train warm_residual & cold_absolute OT-CFM + offline MJX eval
+#   Stage 5: evaluate nominal Flow-DIAL, cold-start, direct B0, and Gaussian ablations
+#   Stage 6: evaluate zero-retrain +5 kg prior_shift and model_error mismatch regimes
+#   Stage 7: regenerate all 6 publication figures (PNG+PDF) and run verify_repro.py
 set -euo pipefail
 
 MODE="${1:-smoke}"
@@ -152,11 +175,11 @@ else
     COLD_TRAIN_JSON="${CKPT_DIR}/train_summary_cold_absolute.json"
     OFFLINE_JSON="${RES_DIR}/offline_eval.json"
   else
-    WARM_CKPT="checkpoints/flow_warm_residual.pkl"
-    COLD_CKPT="checkpoints/flow_cold_absolute.pkl"
-    WARM_TRAIN_JSON="checkpoints/train_summary_warm_residual.json"
-    COLD_TRAIN_JSON="checkpoints/train_summary_cold_absolute.json"
-    OFFLINE_JSON="data/results/offline_eval.json"
+    WARM_CKPT="${WARM_CKPT:-checkpoints/flow_warm_residual.pkl}"
+    COLD_CKPT="${COLD_CKPT:-checkpoints/flow_cold_absolute.pkl}"
+    WARM_TRAIN_JSON="${WARM_TRAIN_JSON:-checkpoints/train_summary_warm_residual.json}"
+    COLD_TRAIN_JSON="${COLD_TRAIN_JSON:-checkpoints/train_summary_cold_absolute.json}"
+    OFFLINE_JSON="${OFFLINE_JSON:-data/results/offline_eval.json}"
   fi
 
   run_stage "stage5_nominal" bash -euo pipefail -c "

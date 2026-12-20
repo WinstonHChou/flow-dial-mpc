@@ -1,4 +1,7 @@
-"""Collect full-budget (B4098) DIAL-MPC teacher trajectories for flow training."""
+"""Collect full-budget (B4098) DIAL-MPC teacher trajectories for flow training.
+
+Author: Winston Wei-Han Chou (UNI: wc2975)
+"""
 
 import argparse
 import glob
@@ -40,12 +43,43 @@ SNAPSHOT_KEYS = (
 
 
 def atomic_savez(path: str, **arrays):
+    """Write a NumPy .npz archive atomically via temporary file rename.
+
+    Author: wc2975
+
+    Inputs:
+        path (str): Final destination .npz path.
+        **arrays: Named NumPy arrays to serialize.
+
+    Outputs:
+        None (creates/replaces file at path).
+
+    Pseudo-code:
+        save arrays to path + ".tmp.npz"
+        os.replace(tmp_path, path)
+    """
     tmp_path = path + ".tmp.npz"
     np.savez(tmp_path, **arrays)
     os.replace(tmp_path, path)
 
 
 def scan_existing_shards(shard_dir: str):
+    """Inspect existing shard_*.npz files to resume teacher data collection.
+
+    Author: wc2975
+
+    Inputs:
+        shard_dir (str): Directory containing previously collected shard_*.npz files.
+
+    Outputs:
+        Dict[str, int]: next_shard_idx, total_attempted, total_success,
+            total_train_eps, total_val_eps.
+
+    Pseudo-code:
+        find sorted shard_*.npz files in shard_dir
+        accumulate attempted, successful, train, and val episode counts
+        return next shard index and aggregate counts
+    """
     shard_paths = sorted(glob.glob(os.path.join(shard_dir, "shard_*.npz")))
     total_attempted = 0
     total_success = 0
@@ -73,6 +107,32 @@ def scan_existing_shards(shard_dir: str):
 
 
 def main():
+    """Collect resumable sharded teacher episodes and validation state probes.
+
+    Author: wc2975
+
+    Inputs (CLI):
+        --target-success (int): Number of successful episodes to collect (default 1000).
+        --max-shards (int): Optional cap on new shards per invocation (0 = unlimited).
+        --batch-size (int): Parallel episodes per shard (default 5).
+        --nsample (int): Teacher candidates per iteration (default 2048 -> B_step=4098).
+        --base-seed (int): Starting deterministic IC/planning seed (default 300000).
+        --out-dir (str): Output directory for shards/, val_probes/, collection_status.json.
+
+    Outputs:
+        Writes shards/shard_XXXX.npz (199 transitions/ep), val_probes/probes_XXXX.npz
+        (5 MJX snapshots per val episode), and collection_status.json.
+
+    Pseudo-code:
+        scan existing shards for resume state; return early if target reached
+        build nominal Go2 env and batched collection runner with snapshot recording
+        while total_success < target_success:
+            sample batch_size fresh ICs (disjoint from benchmark seeds) and run teacher
+            score each episode; filter to successful episodes (survived & RMSE < 0.20)
+            assign val split by deterministic rule (ep_id % 10 == 9)
+            save shard_XXXX.npz (excluding t=0 init step) and val probe snapshots
+            update collection_status.json with throughput and ETA
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument("--target-success", type=int, default=1000)
     parser.add_argument("--max-shards", type=int, default=0)

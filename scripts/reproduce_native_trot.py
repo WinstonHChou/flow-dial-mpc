@@ -1,4 +1,7 @@
-"""Reproduce upstream Unitree Go2 trot and profile per-step compute components."""
+"""Reproduce upstream Unitree Go2 trot and profile per-step compute components.
+
+Author: Winston Wei-Han Chou (UNI: wc2975)
+"""
 
 import argparse
 import json
@@ -22,6 +25,21 @@ from flow_dial.planner import HeadlessDIALPlanner, PlannerConfig
 
 
 def get_memory_snapshot():
+    """Query host RSS and JAX GPU device memory usage in gigabytes.
+
+    Author: wc2975
+
+    Inputs:
+        None.
+
+    Outputs:
+        Dict[str, float]: vm_rss_gb, jax_in_use_gb, jax_peak_gb, jax_limit_gb.
+
+    Pseudo-code:
+        read jax.devices()[0].memory_stats()
+        parse VmRSS from /proc/self/status if available
+        return dict of host and GPU memory statistics in GiB
+    """
     stats = jax.devices()[0].memory_stats()
     rss_kb = 0
     if os.path.exists("/proc/self/status"):
@@ -42,7 +60,31 @@ def get_memory_snapshot():
 def profile_components(
     planner: HeadlessDIALPlanner, state, rng, Y_ref, n_warmup: int = 5, n_iters: int = 30
 ):
-    """Measure synchronized per-stage latency for a single DIAL-MPC control step."""
+    """Measure synchronized per-stage latency for a single DIAL-MPC control step.
+
+    Author: wc2975
+
+    Inputs:
+        planner (HeadlessDIALPlanner): Configured Go2 DIAL-MPC planner.
+        state (State): Steady-state MJX environment state.
+        rng (jax.Array): JAX PRNGKey.
+        Y_ref (jax.Array): Warm-start knot matrix, shape (n_knots, nu).
+        n_warmup (int): Untimed JIT warmup iterations (default 5).
+        n_iters (int): Timed synchronized iterations (default 30).
+
+    Outputs:
+        Dict[str, float]: Per-component median latencies (spline sampling, MJX
+            rollout, softmax update, env step+shift, fused plan), effective Hz,
+            and rollout compute share fraction.
+
+    Pseudo-code:
+        JIT-compile isolated stages: sample_and_spline, rollout_only,
+            weight_and_update, step_and_shift, plus fused plan_gaussian
+        run n_warmup synchronized iterations of all stages
+        for n_iters: time each stage with block_until_ready()
+        aggregate medians scaled by ndiffuse L and compute rollout share
+        return profiling dictionary
+    """
     @jax.jit
     def sample_and_spline(r, Ybar_i, noise_scale):
         r, eps_rng = jax.random.split(r)
@@ -139,6 +181,24 @@ def profile_components(
 
 
 def main():
+    """Run upstream Go2 trot episode, profile compute stages, and save outputs.
+
+    Author: wc2975
+
+    Inputs (CLI):
+        --out-dir (str): Output directory for native_repro.npz and native_repro_summary.json.
+
+    Outputs:
+        Writes native_repro.npz (trajectory & per-step timing) and
+        native_repro_summary.json (metrics, component profile, memory snapshot).
+
+    Pseudo-code:
+        build upstream NativeReproConfig env and HeadlessDIALPlanner (B_step=4098)
+        execute 400-step episode recording per-step wall time, velocities, rewards
+        call profile_components() on steady-state snapshot
+        score full and post-1s steady-state velocity tracking
+        save native_repro.npz and native_repro_summary.json
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument("--out-dir", type=str, default="data/results")
     args = parser.parse_args()

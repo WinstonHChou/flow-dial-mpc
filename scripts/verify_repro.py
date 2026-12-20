@@ -1,4 +1,7 @@
-"""Verify reproduced artifacts and compare key metrics against reference results."""
+"""Verify reproduced artifacts and compare key metrics against reference results.
+
+Author: Winston Wei-Han Chou (UNI: wc2975)
+"""
 
 import argparse
 import json
@@ -22,6 +25,22 @@ EXPECTED_FIGURES = (
 
 
 def require_file(path: str, errors: list):
+    """Check that an expected artifact exists and is non-empty.
+
+    Author: wc2975
+
+    Inputs:
+        path (str): Expected file path.
+        errors (list): Accumulator list for verification failure messages.
+
+    Outputs:
+        bool: True if file exists and size > 0, else False (appends to errors).
+
+    Pseudo-code:
+        if not isfile(path) or getsize(path) == 0:
+            append error message; return False
+        return True
+    """
     if not os.path.isfile(path) or os.path.getsize(path) == 0:
         errors.append(f"Missing or empty file: {path}")
         return False
@@ -29,6 +48,19 @@ def require_file(path: str, errors: list):
 
 
 def _ci_overlaps(a: dict, b: dict) -> bool:
+    """Return True if two [ci95_low, ci95_high] confidence intervals overlap.
+
+    Author: wc2975
+
+    Inputs:
+        a (dict), b (dict): Metric summary dicts containing ci95_low and ci95_high.
+
+    Outputs:
+        bool: True iff intervals intersect.
+
+    Pseudo-code:
+        return not (a.ci95_high < b.ci95_low or a.ci95_low > b.ci95_high)
+    """
     return not (a["ci95_high"] < b["ci95_low"] or a["ci95_low"] > b["ci95_high"])
 
 
@@ -40,6 +72,29 @@ def compare_summary(
     max_rmse_diff: float,
     errors: list,
 ):
+    """Compare all cells of a reproduced summary JSON against reference results.
+
+    Author: wc2975
+
+    Inputs:
+        label (str): Benchmark group label ("baseline_dial", "nominal", "mismatch").
+        repro_path (str): Path to newly reproduced summary JSON.
+        ref_path (str): Path to reference summary JSON in data/results/.
+        max_succ_diff_pp (float): Max allowed absolute success-rate delta (pp).
+        max_rmse_diff (float): Max allowed absolute penalized-RMSE delta (m/s).
+        errors (list): Accumulator list for verification failures.
+
+    Outputs:
+        None (prints side-by-side comparison table; appends any failures to errors).
+
+    Pseudo-code:
+        load reproduced and reference result dicts; flag any missing reference keys
+        for each common cell key:
+            check 95% CI overlap AND |dSucc| <= max_succ_diff_pp for success_rate
+            check 95% CI overlap AND |dRMSE| <= max_rmse_diff for penalized_rmse
+            print formatted comparison row (marking failures with "*")
+        if any cell fails, append summary failure entry to errors
+    """
     with open(repro_path) as f:
         rep = json.load(f)["results"]
     with open(ref_path) as f:
@@ -77,6 +132,24 @@ def compare_summary(
 
 
 def main():
+    """Run automated artifact completeness and metric reproduction verification.
+
+    Author: wc2975
+
+    Inputs (CLI):
+        --mode (str): Reproduction mode ("smoke", "eval", or "full").
+        --out-dir (str): Reproduction output root (e.g., repro_out/eval).
+        --ref-dir (str): Reference results directory (default data/results).
+
+    Outputs:
+        Exits with code 0 on pass or 1 on verification failure.
+
+    Pseudo-code:
+        verify all required result JSON/NPZ files, checkpoints (smoke/full), and 12 figure files
+        if mode in ("eval", "full") and no missing files:
+            compare baseline_dial, nominal, and mismatch summaries against ref_dir
+        exit(1) if any error was recorded, else print VERIFICATION PASSED
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=["smoke", "eval", "full"], required=True)
     parser.add_argument("--out-dir", type=str, required=True)

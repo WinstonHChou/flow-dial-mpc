@@ -1,4 +1,7 @@
-"""Plot nominal Flow-DIAL budget curves, Pareto frontier, and ablations."""
+"""Plot nominal Flow-DIAL budget curves, Pareto frontier, and ablations.
+
+Author: Winston Wei-Han Chou (UNI: wc2975)
+"""
 
 import argparse
 import json
@@ -11,6 +14,19 @@ import numpy as np
 
 
 def setup_style():
+    """Configure Matplotlib typography and layout defaults for nominal figures.
+
+    Author: wc2975
+
+    Inputs:
+        None.
+
+    Outputs:
+        None (updates plt.rcParams).
+
+    Pseudo-code:
+        apply standardized publication font sizes, grid alpha, and 180 dpi
+    """
     plt.rcParams.update({
         "font.size": 10,
         "axes.titlesize": 11,
@@ -25,6 +41,22 @@ def setup_style():
 
 
 def extract_curve(results_dict: dict, arm: str = None):
+    """Extract sorted budget-response arrays (B_step, success CI, penRMSE CI, latency, diversity).
+
+    Author: wc2975
+
+    Inputs:
+        results_dict (dict): Mapping of cell keys to summary dicts from JSON.
+        arm (Optional[str]): Arm name filter (None for baseline_dial.json).
+
+    Outputs:
+        Optional[dict]: Sorted NumPy arrays for plotting, or None if no cells match.
+
+    Pseudo-code:
+        filter entries by arm and b_step > 0; sort ascending by b_step
+        pack budget, success rate/CI, penalized RMSE/CI, latency, and diversity arrays
+        return dict
+    """
     rows = []
     for r in results_dict.values():
         if arm is not None and r.get("arm") != arm:
@@ -51,6 +83,22 @@ def extract_curve(results_dict: dict, arm: str = None):
 
 
 def main():
+    """Generate Fig. 4 (nominal budget & Pareto curves) and Fig. 5 (ablations & elite diversity).
+
+    Author: wc2975
+
+    Inputs (CLI):
+        --baseline-json (str), --nominal-json (str), --primary-arm (str), --fig-dir (str).
+
+    Outputs:
+        Writes fig4_nominal_curves.{png,pdf} and fig5_ablations_diversity.{png,pdf} in fig_dir.
+
+    Pseudo-code:
+        load baseline_dial.json and nominal_summary.json
+        extract curves for Gaussian, warm_residual, cold_absolute, and direct B0 arms
+        render Fig. 4 (success, penRMSE, Pareto frontier) and Fig. 5 (rho/best/diversity ablations)
+        save PNG and PDF files to fig_dir
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument("--baseline-json", type=str, default="data/results/baseline_dial.json")
     parser.add_argument("--nominal-json", type=str, default="data/results/nominal_summary.json")

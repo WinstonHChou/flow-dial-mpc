@@ -44,6 +44,6 @@ COPY data /workspace/data
 COPY figures /workspace/figures
 
 RUN python -m pip install --no-deps -e /workspace \
-    && chmod +x /workspace/scripts/reproduce.sh
+    && chmod +x /workspace/scripts/*.sh
 
 CMD ["bash"]
