@@ -37,15 +37,58 @@ flow-dial-mpc/
 │   ├── plot_baseline.py
 │   ├── plot_offline.py
 │   ├── plot_nominal.py
-│   └── plot_mismatch.py
+│   ├── plot_mismatch.py
+│   ├── reproduce.sh            # End-to-end containerized reproduction runner
+│   └── verify_repro.py         # Artifact and metric verification script
 ├── checkpoints/                # Trained flow checkpoints & training histories
 ├── data/
 │   ├── benchmarks/             # nominal_50.npz, mismatch_25.npz
 │   └── results/                # Saved summaries and per-episode evaluation grids
-└── figures/                    # Generated publication figures (PNG + PDF)
+├── figures/                    # Generated publication figures (PNG + PDF)
+├── Dockerfile                  # CUDA 12 multi-arch image (amd64 / arm64)
+└── docker-compose.yml          # GPU-enabled container launcher
 ```
 
 ## Setup
+
+### Option A: Docker (CUDA 12 + NVIDIA Container Toolkit)
+
+Requires a CUDA 12+ host driver and NVIDIA Container Toolkit (`--gpus all`). The image supports both `x86_64` and `arm64`.
+
+```bash
+docker build -t flow-dial-mpc:cuda12 .
+
+# Verify GPU visibility inside the container:
+docker run --rm --gpus all --ipc=host flow-dial-mpc:cuda12 \
+  python -c "import jax; print(jax.__version__, jax.devices())"
+
+# Run structured reproduction (outputs written to ./repro_out/<mode>, preserving reference data/):
+#   mode = smoke (mini end-to-end pipeline test)
+#   mode = eval  (full benchmark evaluation using released checkpoints)
+#   mode = full  (full from-scratch teacher collection, training, evaluation, and plots)
+docker run --rm --gpus all --ipc=host \
+  -v "$(pwd)/repro_out:/workspace/repro_out" \
+  -v "$(pwd)/.jax_cache_docker:/workspace/.jax_cache" \
+  flow-dial-mpc:cuda12 \
+  bash scripts/reproduce.sh smoke
+```
+
+With Docker Compose:
+
+```bash
+docker compose build
+docker compose run --rm flow-dial bash scripts/reproduce.sh smoke
+```
+
+Approximate wall-clock runtimes for `scripts/reproduce.sh` on a single NVIDIA GB10 (including cold XLA compilation into `.jax_cache_docker`):
+
+| Mode | Scope | Estimated Runtime |
+| :--- | :--- | ---: |
+| `smoke` | End-to-end pipeline check (native repro, mini baseline/teacher/train/offline/nominal/mismatch, all 6 figures) | ~18–22 min |
+| `eval` | Full nominal (`50 ICs x 3 seeds`) + `+5 kg` mismatch (`25 ICs x 3 seeds`) evaluation using released checkpoints + figures & metric verification | ~6.5 hr |
+| `full` | Complete from-scratch reproduction (1,000 `B4098` teacher episodes ~4.1 hr, OT-CFM training ~2 min, full evaluation ~6.3 hr, figures & verification) | ~10.5–11 hr |
+
+### Option B: Conda / Virtualenv (Local)
 
 Tested with Python 3.10, CUDA 12, and JAX 0.6.2.
 
@@ -56,9 +99,11 @@ conda activate flow-dial
 # Install JAX with CUDA support matching your system (example for CUDA 12):
 pip install "jax[cuda12]==0.6.2"
 
-# Install pinned dependencies and dial-mpc (Unitree Go2 MJX task):
+# Install pinned dependencies and dial-mpc (clone + editable install required by upstream setup.py):
 pip install -r requirements.txt
-pip install "git+https://github.com/LeCAR-Lab/dial-mpc.git@871c84f1cefbe9fa9d83a06b05ab4f0243c1a05c"
+git clone https://github.com/LeCAR-Lab/dial-mpc.git ../dial-mpc
+git -C ../dial-mpc checkout 871c84f1cefbe9fa9d83a06b05ab4f0243c1a05c
+pip install --no-deps -e ../dial-mpc
 
 # Install this package in editable mode:
 pip install -e . --no-deps

@@ -5,12 +5,14 @@ __pycache__/
 build/
 dist/
 .jax_cache/
+.jax_cache_docker/
 .pytest_cache/
 .DS_Store
 
-# Large teacher data and intermediate evaluation shards
+# Large teacher data, intermediate evaluation shards, and container repro outputs
 data/teacher/
 data/results/shards_*/
+repro_out/
 *.partial.npz
 *.tmp.npz
 *.log

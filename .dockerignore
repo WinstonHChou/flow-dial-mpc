@@ -1,0 +1,13 @@
+.git
+.gitignore
+__pycache__
+*.py[cod]
+*.egg-info
+.jax_cache
+.jax_cache_docker
+data/teacher
+data/results/shards_*
+repro_out
+*.log
+*.partial.npz
+*.tmp.npz

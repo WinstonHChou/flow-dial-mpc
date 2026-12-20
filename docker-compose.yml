@@ -1,0 +1,20 @@
+services:
+  flow-dial:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: flow-dial-mpc:cuda12
+    ipc: host
+    environment:
+      - XLA_PYTHON_CLIENT_PREALLOCATE=false
+      - JAX_COMPILATION_CACHE_DIR=/workspace/.jax_cache
+    volumes:
+      - ./repro_out:/workspace/repro_out
+      - ./.jax_cache_docker:/workspace/.jax_cache
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
