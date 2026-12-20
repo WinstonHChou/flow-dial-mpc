@@ -1,6 +1,6 @@
 """Plot OT-CFM training curves and offline MJX proposal evaluation.
 
-Author: Winston Wei-Han Chou (UNI: wc2975)
+Author: Winston Chou (wc2975)
 """
 
 import argparse
@@ -13,25 +13,7 @@ import matplotlib.pyplot as plt
 
 
 def main():
-    """Generate Fig. 3 (OT-CFM train/val loss curves and offline MJX best-of-N win rate/margin).
-
-    Author: wc2975
-
-    Inputs (CLI):
-        --warm-train (str): Path to train_summary_warm_residual.json.
-        --cold-train (str): Path to train_summary_cold_absolute.json.
-        --offline-json (str): Path to offline_eval.json.
-        --fig-dir (str): Destination figure directory.
-        --out-name (str): Output filename stem (default "fig3_offline_eval").
-
-    Outputs:
-        Writes <out-name>.png and <out-name>.pdf in fig_dir.
-
-    Pseudo-code:
-        load warm/cold training loss histories and offline MJX evaluation JSON
-        plot 3-panel figure: OT-CFM loss vs epoch, win rate vs N, and reward margin vs N
-        save PNG and PDF figures to fig_dir
-    """
+    """Render Fig. 3 (OT-CFM training curves, win rate vs N, and best-of-N rollout reward) (wc2975)."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--warm-train", default="checkpoints/train_summary_warm_residual.json")
     parser.add_argument("--cold-train", default="checkpoints/train_summary_cold_absolute.json")

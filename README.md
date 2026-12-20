@@ -54,7 +54,7 @@ flow-dial-mpc/
 
 ## Authorship & Files Touched (`wc2975`)
 
-All source files in this repository were written from scratch by **Winston Wei-Han Chou (`wc2975`)**; upstream open-source libraries (including `LeCAR-Lab/dial-mpc`) are installed unmodified as external dependencies. Every authored file and function includes `wc2975` author tags plus structured `Inputs`, `Outputs`, and `Pseudo-code` comments (searchable via `grep -rn "wc2975" flow_dial/ scripts/`):
+All source files in this repository were written from scratch by **Winston Wei-Han Chou (`wc2975`)**; upstream open-source libraries (including `LeCAR-Lab/dial-mpc`) are installed unmodified as external dependencies. Every authored file includes `wc2975` author tags along with docstrings detailing inputs, outputs, and algorithmic steps (searchable via `grep -rn "wc2975" flow_dial/ scripts/`):
 
 - **Core library (`flow_dial/`):** `__init__.py`, `config.py`, `env.py`, `benchmarks.py`, `features.py`, `flow_model.py`, `planner.py`, `metrics.py`.
 - **Experiment, plotting, & orchestration scripts (`scripts/`):** `__init__.py`, `reproduce_native_trot.py`, `eval_baseline.py`, `collect_data.py`, `train_flow.py`, `eval_offline.py`, `eval_nominal.py`, `eval_mismatch.py`, `plot_baseline.py`, `plot_offline.py`, `plot_nominal.py`, `plot_mismatch.py`, `verify_repro.py`, `run_train.sh`, `run_eval.sh`, `reproduce.sh`.

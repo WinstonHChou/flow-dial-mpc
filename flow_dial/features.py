@@ -1,6 +1,6 @@
 """Proprioceptive context features and MJX state snapshot utilities.
 
-Author: Winston Wei-Han Chou (UNI: wc2975)
+Author: Winston Chou (wc2975)
 """
 
 from typing import Any, Dict
@@ -19,24 +19,16 @@ FREE_KNOT_DIM = 3 * 12
 
 
 def extract_base_state(state: State, torso_idx: int) -> jax.Array:
-    """Return 34-dim yaw/translation-invariant state [z, g_body, vb, wb, qj, qdj].
+    """Extract 34-D yaw/translation-invariant proprioception from MJX state (wc2975).
 
-    Author: wc2975
+    Args:
+        state: Current Brax/MJX State.
+        torso_idx: Zero-based torso index in pipeline_state.x.
 
-    Inputs:
-        state (State): Current Brax/MJX environment state.
-        torso_idx (int): Zero-based torso body index in pipeline_state.x.
-
-    Outputs:
-        jax.Array: Shape (34,), float32 proprioceptive vector:
-            [torso_z(1), g_body(3), vb(3), wb(3), joint_pos(12), joint_vel(12)].
-
-    Pseudo-code:
-        read torso orientation quaternion rot and torso height z
-        project world gravity [0, 0, -1] into body frame -> g_body
-        transform world torso linear/angular velocities into body frame -> vb, wb
-        slice 12 joint angles qpos[7:19] and 12 joint velocities qvel[6:18]
-        return concat([z, g_body, vb, wb, qj, qdj])
+    Returns:
+        float32 vector (34,) = [z(1), g_body(3), vb(3), wb(3), qj(12), qdj(12)],
+        computed by projecting world gravity and torso velocities into the body
+        frame and concatenating with joint angles/velocities.
     """
     ps = state.pipeline_state
     x = ps.x
@@ -59,30 +51,19 @@ def extract_context(
     dt: float = 0.02,
     gait_cadence_hz: float = 2.0,
 ) -> jax.Array:
-    """Build 89-dim conditioning context [curr, prev, prev_act, tar, cmd, yaw_err, clock].
+    """Build the 89-D flow conditioning context for the current step (wc2975).
 
-    Author: wc2975
+    Args:
+        state_curr: Current MJX State.
+        prev_base: Previous-step 34-D base state.
+        prev_action: Previous executed 12-D action.
+        torso_idx: Zero-based torso body index.
+        dt, gait_cadence_hz: Control step (0.02 s) and trot frequency (2.0 Hz).
 
-    Inputs:
-        state_curr (State): Current MJX environment state.
-        prev_base (jax.Array): Previous-step 34-dim base state.
-        prev_action (jax.Array): Previous-step 12-dim joint action.
-        torso_idx (int): Zero-based torso body index.
-        dt (float): Control timestep in seconds (0.02).
-        gait_cadence_hz (float): Trot gait cadence in Hz (2.0).
-
-    Outputs:
-        jax.Array: Shape (89,), float32 conditioning feature vector.
-
-    Pseudo-code:
-        curr_base <- extract_base_state(state_curr, torso_idx)
-        tar_vec <- [vel_tar_x, vel_tar_y, ang_vel_tar_z]
-        cmd_vec <- [cmd_vel_x, cmd_vel_y, cmd_ang_vel_z]
-        yaw_err <- [state_curr.info["yaw_err"]]
-        phase <- 2 * pi * gait_cadence_hz * step * dt
-        gait_clock <- [sin(phase), cos(phase)]
-        return concat([curr_base(34), prev_base(34), prev_action(12),
-                       tar_vec(3), cmd_vec(3), yaw_err(1), gait_clock(2)])
+    Returns:
+        float32 vector (89,) concatenating current & previous proprioception,
+        previous action, ramped targets, raw commands, yaw error, and [sin, cos]
+        gait phase clock.
     """
     curr_base = extract_base_state(state_curr, torso_idx)
     vel_tar = state_curr.info["vel_tar"]
@@ -106,21 +87,7 @@ def extract_context(
 
 
 def pack_state_snapshot(state: State) -> Dict[str, jax.Array]:
-    """Pack minimal MJX state fields needed to restore a state for offline rollouts.
-
-    Author: wc2975
-
-    Inputs:
-        state (State): Current Brax/MJX environment state.
-
-    Outputs:
-        Dict[str, jax.Array]: Serializable dict of qpos, qvel, targets, commands,
-            yaw state, step counter, and foot contact trackers.
-
-    Pseudo-code:
-        extract float32/int32/bool arrays from state.pipeline_state and state.info
-        return dictionary suitable for saving to .npz validation probes
-    """
+    """Pack minimal MJX fields (qpos, qvel, targets, contact trackers) for .npz probe saving."""
     ps = state.pipeline_state
     return {
         "qpos": ps.qpos.astype(jnp.float32),
@@ -154,25 +121,11 @@ def reconstruct_env_state(
     feet_air_time: jax.Array,
     rng: jax.Array,
 ) -> State:
-    """Restore a ControlledGo2Env State from a snapshot dictionary.
+    """Restore a full ControlledGo2Env State from a saved probe snapshot (wc2975).
 
-    Author: wc2975
-
-    Inputs:
-        env (ControlledGo2Env): Target MJX environment.
-        qpos, qvel, cmd_vel, cmd_ang_vel, vel_tar, ang_vel_tar, pos_tar,
-        yaw_tar, yaw_err, step, last_contact, feet_air_time (jax.Array):
-            Saved state fields from pack_state_snapshot.
-        rng (jax.Array): JAX PRNGKey.
-
-    Outputs:
-        State: Reconstructed Brax State ready for exact MJX horizon rollouts.
-
-    Pseudo-code:
-        pipeline_state <- env.pipeline_init(qpos, qvel)
-        rebuild state_info dict with saved targets, yaw, step, and contact fields
-        obs <- env._get_obs(pipeline_state, state_info)
-        return State(pipeline_state, obs, reward=0, done=0, metrics={}, info=state_info)
+    Re-runs `env.pipeline_init(qpos, qvel)`, repopulates `state.info` with the
+    saved command/yaw/contact fields, and recomputes `obs` so offline MJX
+    rollouts start from the exact recorded simulator state.
     """
     pipeline_state = env.pipeline_init(qpos, qvel)
     state_info = {

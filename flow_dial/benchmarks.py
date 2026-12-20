@@ -1,6 +1,6 @@
 """Initial-condition generators for nominal and mass-mismatch evaluations.
 
-Author: Winston Wei-Han Chou (UNI: wc2975)
+Author: Winston Chou (wc2975)
 """
 
 import os
@@ -13,20 +13,7 @@ from flow_dial.env import make_controlled_go2_env
 
 
 def _yaw_to_quat(yaw: float) -> np.ndarray:
-    """Convert a planar yaw angle about the z-axis to a unit quaternion [w, x, y, z].
-
-    Author: wc2975
-
-    Inputs:
-        yaw (float): Heading angle in radians.
-
-    Outputs:
-        np.ndarray: Shape (4,), float32 quaternion [cos(yaw/2), 0, 0, sin(yaw/2)].
-
-    Pseudo-code:
-        half <- 0.5 * yaw
-        return [cos(half), 0, 0, sin(half)]
-    """
+    """Convert planar yaw angle (rad) to unit quaternion [w, x, y, z]."""
     half = 0.5 * yaw
     return np.array([np.cos(half), 0.0, 0.0, np.sin(half)], dtype=np.float32)
 
@@ -38,35 +25,23 @@ def sample_initial_conditions(
     init_q: np.ndarray,
     joint_range: np.ndarray,
 ) -> Dict[str, np.ndarray]:
-    """Sample randomized initial poses, velocities, and velocity commands.
+    """Sample randomized Go2 initial states and velocity commands (wc2975).
 
-    Author: wc2975
+    Args:
+        n_ics: Number of episodes / initial conditions to draw.
+        seed: Fixed NumPy RNG seed for reproducible benchmark splits.
+        cfg: Perturbation scales and (vx, vy, vyaw) command ranges.
+        init_q: Nominal standing qpos, shape (19,).
+        joint_range: Joint limits [lo, hi], shape (12, 2).
 
-    Inputs:
-        n_ics (int): Number of initial conditions to generate.
-        seed (int): Deterministic NumPy RNG seed.
-        cfg (ControlledBenchmarkConfig): Command and perturbation ranges.
-        init_q (np.ndarray): Nominal standing generalized coordinates, shape (19,).
-        joint_range (np.ndarray): Joint position limits [lo, hi], shape (12, 2).
+    Returns:
+        Dict with qpos (n_ics, 19), qvel (n_ics, 18), cmd_vel (n_ics, 3),
+        cmd_ang_vel (n_ics, 3), and scalar seed.
 
-    Outputs:
-        Dict[str, np.ndarray]: Dictionary with keys:
-            - "qpos": (n_ics, 19) initial generalized positions
-            - "qvel": (n_ics, 18) initial generalized velocities
-            - "cmd_vel": (n_ics, 3) target planar velocity [vx, vy, 0]
-            - "cmd_ang_vel": (n_ics, 3) target angular velocity [0, 0, vyaw]
-            - "seed": scalar int64 seed used for reproducibility
-
-    Pseudo-code:
-        rng <- default_rng(seed)
-        tile init_q into qpos[n_ics, 19]; zero-init qvel, cmd_vel, cmd_ang_vel
-        shrink joint_range inward by 0.15 rad safety margin
-        for i in 0 .. n_ics - 1:
-            sample yaw0 ~ Uniform(init_yaw_range); set qpos[i, 3:7] <- yaw_to_quat(yaw0)
-            sample joint noise dq ~ Normal(0, init_joint_noise_std); clip to safe limits
-            sample base velocity noise (vx, vy, wz) ~ Normal(0, init_vel_noise_std)
-            sample command (vx, vy, vyaw) ~ Uniform(vx_range, vy_range, vyaw_range)
-        return packed dict of arrays
+    Outline:
+        Start from tiled standing pose and tighten joint bounds by 0.15 rad.
+        For each IC: perturb initial yaw, add Gaussian noise to joint angles
+        and planar/yaw velocities, and sample uniform (vx, vy, vyaw) commands.
     """
     rng = np.random.default_rng(seed)
     nv = 18
@@ -108,25 +83,10 @@ def ensure_benchmark_sets(
     cfg: ControlledBenchmarkConfig = ControlledBenchmarkConfig(),
     overwrite: bool = False,
 ) -> Dict[str, str]:
-    """Generate and save deterministic nominal (50) and mismatch (25) IC sets.
+    """Generate (or reuse) frozen nominal_50.npz and mismatch_25.npz IC files (wc2975).
 
-    Author: wc2975
-
-    Inputs:
-        out_dir (str): Directory to store/read nominal_50.npz and mismatch_25.npz.
-        cfg (ControlledBenchmarkConfig): Benchmark configuration.
-        overwrite (bool): If True, regenerate files even if they already exist.
-
-    Outputs:
-        Dict[str, str]: Paths {"nominal": nom_path, "mismatch": mis_path}.
-
-    Pseudo-code:
-        create out_dir if missing
-        if not overwrite and both .npz files exist:
-            return existing paths
-        instantiate nominal Go2 env to read init_q and joint_range
-        sample 50 nominal ICs with seed=202601 and 25 mismatch ICs with seed=202602
-        save both to compressed .npz files and return their paths
+    Uses disjoint fixed seeds (202601 for nominal, 202602 for mismatch) and
+    returns {"nominal": nom_path, "mismatch": mis_path}.
     """
     os.makedirs(out_dir, exist_ok=True)
     nom_path = os.path.join(out_dir, "nominal_50.npz")
@@ -152,19 +112,6 @@ def ensure_benchmark_sets(
 
 
 def load_benchmark_set(path: str) -> Dict[str, np.ndarray]:
-    """Load a frozen initial-condition benchmark .npz archive into a dict.
-
-    Author: wc2975
-
-    Inputs:
-        path (str): Filesystem path to nominal_50.npz or mismatch_25.npz.
-
-    Outputs:
-        Dict[str, np.ndarray]: All arrays stored in the .npz file.
-
-    Pseudo-code:
-        open npz archive at path
-        return {key: archive[key] for each key in archive}
-    """
+    """Load an IC benchmark .npz file into a plain dict of arrays."""
     data = np.load(path)
     return {k: data[k] for k in data.files}

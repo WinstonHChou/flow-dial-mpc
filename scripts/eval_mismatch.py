@@ -1,6 +1,6 @@
 """Evaluate +5 kg payload robustness under prior_shift and model_error regimes.
 
-Author: Winston Wei-Han Chou (UNI: wc2975)
+Author: Winston Chou (wc2975)
 """
 
 import argparse
@@ -34,21 +34,7 @@ from scripts.eval_nominal import (
 
 
 def auto_batch_size_mismatch(nsample: int, n_eps: int) -> int:
-    """Choose largest GPU-safe episode batch size dividing n_eps for mismatch eval.
-
-    Author: wc2975
-
-    Inputs:
-        nsample (int): Candidate samples per iteration.
-        n_eps (int): Number of mismatch ICs (25 in full eval).
-
-    Outputs:
-        int: Batch size dividing n_eps.
-
-    Pseudo-code:
-        bs <- 25 if nsample <= 127 else 5
-        return largest cand <= min(bs, n_eps) dividing n_eps
-    """
+    """Pick the largest GPU-safe episode batch size dividing `n_eps` for mismatch runs."""
     bs = 25 if nsample <= 127 else 5
     for cand in range(min(bs, n_eps), 0, -1):
         if n_eps % cand == 0:
@@ -57,21 +43,7 @@ def auto_batch_size_mismatch(nsample: int, n_eps: int) -> int:
 
 
 def parse_mismatch_arm(arm: str, rho_override: float):
-    """Map mismatch arm name to (kind, rho, execute_best).
-
-    Author: wc2975
-
-    Inputs:
-        arm (str): Arm name ("gauss", "flow_rho50", "flow_cold_rho50", "direct_flow*", ...).
-        rho_override (float): Explicit rho override if >= 0.
-
-    Outputs:
-        Tuple[str, float, bool]: (kind, rho, execute_best).
-
-    Pseudo-code:
-        if arm == "gauss": return ("flow", 0.0, False)
-        else: delegate to parse_arm_spec(arm, rho_override)
-    """
+    """Map a mismatch arm name to `(kind, rho, execute_best)` (treating `gauss` as `rho=0`)."""
     if arm == "gauss":
         return "flow", 0.0, False
     return parse_arm_spec(arm, rho_override)
@@ -95,29 +67,10 @@ def run_regime_arm_budget(
     batch_size: int = 0,
     overwrite: bool = False,
 ):
-    """Run resumable per-seed +5 kg payload evaluation for one (regime, arm, budget) cell.
+    """Run resumable per-seed +5 kg evaluation for one `(regime, arm, budget)` cell (wc2975).
 
-    Author: wc2975
-
-    Inputs:
-        planner_env (ControlledGo2Env): Dynamics model used inside MPC rollouts
-            (+5 kg for prior_shift, 0 kg for model_error).
-        exec_env (ControlledGo2Env): True plant dynamics (+5 kg in both regimes).
-        bench_cfg (ControlledBenchmarkConfig): Shared benchmark config.
-        regime (str): "prior_shift" or "model_error".
-        arm (str), kind (str), rho (float), budget (BudgetSpec): Arm & budget spec.
-        sample_deltas_fn (Callable): Nominal-trained flow sampler (zero retraining).
-        ics (dict), n_ics (int), seeds (tuple): Frozen mismatch ICs and seeds.
-        shard_dir (str): Directory for per-seed mismatch shards.
-        n_avg_direct (int), batch_size (int), overwrite (bool): Execution options.
-
-    Outputs:
-        None (writes <regime>__<arm>__<bname>__seed<k>.npz in shard_dir).
-
-    Pseudo-code:
-        skip completed seed shards unless overwrite=True
-        build HeadlessDIALPlanner on planner_env and batched runner executing on exec_env
-        for each pending seed: reset exec_env on IC batches, run episodes, score, save shard
+    Plans inside `planner_env` (+5 kg for `prior_shift`, 0 kg for `model_error`) while
+    executing on the +5 kg `exec_env`, using the nominal-trained flow checkpoint unchanged.
     """
     bname = "B0" if kind == "direct" else budget.name
     pending_seeds = []
@@ -214,24 +167,7 @@ def run_regime_arm_budget(
 def merge_mismatch_shards(
     bench_cfg: ControlledBenchmarkConfig, shard_dir: str, out_dir: str
 ):
-    """Merge all mismatch shards, compute paired CIs vs matched Gaussian, and save outputs.
-
-    Author: wc2975
-
-    Inputs:
-        bench_cfg (ControlledBenchmarkConfig): Bootstrap and payload parameters.
-        shard_dir (str): Directory containing mismatch seed shard .npz files.
-        out_dir (str): Output directory for mismatch_summary.json and mismatch_grids.npz.
-
-    Outputs:
-        None (writes mismatch_summary.json and mismatch_grids.npz; prints summary table).
-
-    Pseudo-code:
-        group shards by (regime, arm, budget); stack seeds into (N_ic, N_seeds) grids
-        compute 95% cluster-bootstrap CIs for every cell
-        for non-Gaussian arms, run paired cluster bootstrap against same-regime/budget Gaussian
-        write mismatch_summary.json and mismatch_grids.npz
-    """
+    """Merge mismatch shards, compute paired CIs vs same-regime Gaussian, and save JSON/NPZ (wc2975)."""
     budget_map = {b.name: b for b in BUDGET_LADDER}
     shard_files = sorted(glob.glob(os.path.join(shard_dir, "*__*__*__seed*.npz")))
     groups = {}
@@ -352,25 +288,7 @@ def merge_mismatch_shards(
 
 
 def main():
-    """CLI entry point for zero-retrain +5 kg payload mismatch evaluation.
-
-    Author: wc2975
-
-    Inputs (CLI):
-        --regime ("prior_shift" | "model_error"), --arm, --rho, --ckpt,
-        --euler-steps, --n-avg-direct, --budgets, --n-ics, --seeds,
-        --batch-size, --out-dir, --overwrite, --merge-only.
-
-    Outputs:
-        Updates shards in <out-dir>/shards_mismatch/ and writes merged
-        mismatch_summary.json and mismatch_grids.npz.
-
-    Pseudo-code:
-        parse CLI flags; if --merge-only, merge shards and return
-        instantiate exec_env (+5 kg) and planner_env (+5 kg if prior_shift else 0 kg)
-        load nominal flow checkpoint unchanged if needed
-        run run_regime_arm_budget() across requested budgets, then merge all shards
-    """
+    """CLI entry point for zero-retrain +5 kg payload mismatch evaluation."""
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--regime", type=str, choices=["prior_shift", "model_error"], default="prior_shift"

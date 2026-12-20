@@ -1,29 +1,14 @@
 #!/usr/bin/env bash
-# Zero-intervention main TRAINING script for Flow-DIAL-MPC.
+# Zero-intervention main training pipeline for Flow-DIAL-MPC.
+# Author: Winston Chou (wc2975)
 #
-# Author: Winston Wei-Han Chou (UNI: wc2975)
+# Usage: bash scripts/run_train.sh [out_dir] [teacher_dir]
+#   Defaults: out_dir=repro_out/train, teacher_dir=data/teacher
+#   Env vars: EPOCHS (80), TARGET_SUCCESS (1000), NSAMPLE (2048)
 #
-# Inputs:
-#   $1 (OUT_ROOT):    Output root directory (default: "repro_out/train")
-#   $2 (TEACHER_DIR): Teacher dataset directory (default: "data/teacher")
-#   Optional env vars:
-#     EPOCHS (default: 80), TARGET_SUCCESS (default: 1000), NSAMPLE (default: 2048)
-#
-# Outputs:
-#   - ${OUT_ROOT}/checkpoints/flow_warm_residual.pkl
-#   - ${OUT_ROOT}/checkpoints/flow_cold_absolute.pkl
-#   - ${OUT_ROOT}/checkpoints/train_summary_{warm_residual,cold_absolute}.json
-#   - ${OUT_ROOT}/results/offline_eval.json
-#   - ${OUT_ROOT}/figures/fig3_offline_eval.{png,pdf}
-#   - ${OUT_ROOT}/train.log
-#
-# Pseudo-code:
-#   1. Verify CUDA GPU visibility and Python package imports.
-#   2. If TEACHER_DIR/shards already contains shard_*.npz files (e.g. bundled data/teacher/),
-#      reuse them directly; otherwise collect TARGET_SUCCESS teacher episodes via collect_data.py.
-#   3. Train both OT-CFM models (warm_residual and cold_absolute) via train_flow.py.
-#   4. Evaluate trained checkpoints offline against Gaussian proposals on held-out MJX probes.
-#   5. Generate Fig. 3 (training loss curves + offline MJX win rate & margin).
+# Reuses existing shards in teacher_dir/shards (or collects them if absent),
+# trains both warm_residual and cold_absolute OT-CFM checkpoints, runs offline
+# MJX proposal evaluation, and renders Fig. 3 under out_dir.
 set -euo pipefail
 
 OUT_ROOT="${1:-repro_out/train}"

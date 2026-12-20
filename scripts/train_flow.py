@@ -1,6 +1,6 @@
 """Train warm-start residual or cold-start absolute OT-CFM proposal models.
 
-Author: Winston Wei-Han Chou (UNI: wc2975)
+Author: Winston Chou (wc2975)
 """
 
 import argparse
@@ -26,26 +26,16 @@ from flow_dial.flow_model import (
 
 
 def load_episode_dataset(shard_dir: str, mode: str, max_shards: int = 0):
-    """Load sharded teacher trajectories and construct train/val OT-CFM pairs.
+    """Load teacher shards and assemble episode-split train/val OT-CFM pairs (wc2975).
 
-    Author: wc2975
+    Args:
+        shard_dir: Directory containing `shard_*.npz` files.
+        mode: `"warm_residual"` (`cond=[ctx, y_ref]`, `targ=y_dial[1:] - y_ref[1:]`)
+            or `"cold_absolute"` (`cond=ctx`, `targ=y_dial[1:]`).
+        max_shards: Optional cap on shards loaded (0 = all).
 
-    Inputs:
-        shard_dir (str): Directory containing shard_*.npz files from collect_data.py.
-        mode (str): "warm_residual" (cond=[ctx, y_ref], targ=y_dial[1:]-y_ref[1:])
-            or "cold_absolute" (cond=ctx, targ=y_dial[1:]).
-        max_shards (int): Optional cap on number of shards to load (0 = all).
-
-    Outputs:
-        Dict[str, Any]: X_train, Y_train, X_val, Y_val (float32 arrays) plus
-            n_train_eps, n_val_eps, n_shards counts.
-
-    Pseudo-code:
-        iterate over sorted shard_*.npz files:
-            extract context (E, T, 89), y_ref (E, T, 4, 12), y_dial (E, T, 4, 12), is_val
-            construct conditioning and 36-D free-knot target arrays according to mode
-            split episodes cleanly by is_val mask (no episode leakage across train/val)
-        concatenate across shards and return dataset dictionary
+    Returns:
+        Dict with float32 `X_train`, `Y_train`, `X_val`, `Y_val` and episode/shard counts.
     """
     shard_paths = sorted(glob.glob(os.path.join(shard_dir, "shard_*.npz")))
     if max_shards > 0:
@@ -99,31 +89,11 @@ def load_episode_dataset(shard_dir: str, mode: str, max_shards: int = 0):
 
 
 def main():
-    """Train conditional VelocityMLP with AdamW + cosine schedule and save checkpoint.
+    """Fit a conditional VelocityMLP with AdamW + cosine schedule and save best checkpoint (wc2975).
 
-    Author: wc2975
-
-    Inputs (CLI):
-        --mode (str): "warm_residual" or "cold_absolute".
-        --shard-dir (str): Directory of teacher shards (default data/teacher/shards).
-        --out-dir (str): Checkpoint output directory (default checkpoints).
-        --tag (str): Optional filename suffix tag.
-        --max-shards (int): Optional shard limit.
-        --hidden-dim (int), --num-layers (int): VelocityMLP architecture (512, 3).
-        --epochs (int), --batch-size (int), --lr (float), --weight-decay (float), --seed (int).
-
-    Outputs:
-        Writes flow_<mode>.pkl (best-val FlowCheckpoint) and
-        train_summary_<mode>.json (loss history and metadata) in out_dir.
-
-    Pseudo-code:
-        load train/val dataset via load_episode_dataset()
-        compute feature/target mean and std strictly on X_train, Y_train and normalize
-        initialize VelocityMLP params and AdamW optimizer with warmup cosine schedule
-        for epoch = 1 .. epochs:
-            shuffle training transitions and run JIT-scanned mini-batch OT-CFM steps
-            evaluate 4-draw validation OT-CFM loss; track best_params
-        save best FlowCheckpoint (.pkl) and JSON training summary
+    Normalizes inputs/targets using training-split stats only, trains with
+    JIT-scanned mini-batch OT-CFM steps, selects the lowest 4-draw validation loss
+    checkpoint, and writes `flow_<mode>.pkl` and `train_summary_<mode>.json`.
     """
     parser = argparse.ArgumentParser()
     parser.add_argument(

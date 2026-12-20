@@ -1,6 +1,6 @@
-"""Conditional OT-CFM flow model and Euler sampler in JAX/Flax.
+"""Conditional OT-CFM flow model and explicit Euler sampler in JAX/Flax.
 
-Author: Winston Wei-Han Chou (UNI: wc2975)
+Author: Winston Chou (wc2975)
 """
 
 from dataclasses import dataclass
@@ -15,18 +15,7 @@ import numpy as np
 
 @dataclass(frozen=True)
 class FlowModelConfig:
-    """Architecture and conditioning configuration for the OT-CFM velocity network.
-
-    Author: wc2975
-
-    Inputs (fields):
-        cond_dim (int): 137 for warm_residual (89 ctx + 48 y_ref), 89 for cold_absolute.
-        target_dim (int): 36 (3 free future spline knots x 12 joints).
-        hidden_dim (int): Residual MLP width (512).
-        num_layers (int): Number of MLP blocks (3).
-        time_embed_dim (int): Sinusoidal flow-time embedding dimension (64).
-        mode (str): Either "warm_residual" or "cold_absolute".
-    """
+    """Architecture and conditioning dimensions for the OT-CFM velocity network."""
 
     cond_dim: int = 137  # 89 (context) + 48 (y_ref) for warm_residual; 89 for cold_absolute
     target_dim: int = 36  # 3 free spline knots x 12 joints
@@ -37,28 +26,12 @@ class FlowModelConfig:
 
 
 class SinusoidalTimeEmbedding(nn.Module):
-    """Fourier sinusoidal embedding for continuous flow time s in [0, 1].
-
-    Author: wc2975
-    """
+    """Log-spaced Fourier embedding mapping flow time s in [0, 1] -> (B, dim)."""
 
     dim: int = 64
 
     @nn.compact
     def __call__(self, t: jax.Array) -> jax.Array:
-        """Author: wc2975.
-
-        Inputs:
-            t (jax.Array): Batch of flow times s in [0, 1], shape (B,).
-
-        Outputs:
-            jax.Array: Sinusoidal embeddings [sin, cos], shape (B, dim).
-
-        Pseudo-code:
-            freqs <- log-spaced frequencies from 1 to 1/10000 over dim/2 channels
-            args <- 2 * pi * t[:, None] * freqs[None, :]
-            return concat([sin(args), cos(args)], axis=-1)
-        """
         half = self.dim // 2
         freqs = jnp.exp(
             -jnp.log(10000.0) * jnp.arange(half, dtype=jnp.float32) / max(half - 1, 1)
@@ -68,9 +41,20 @@ class SinusoidalTimeEmbedding(nn.Module):
 
 
 class VelocityMLP(nn.Module):
-    """Residual MLP predicting conditional flow velocity v(z_s, s | cond).
+    """Residual MLP predicting conditional OT-CFM velocity v(z_s, s | cond) (wc2975).
 
-    Author: wc2975
+    Args:
+        z: Interpolated free-knot latent vector, shape (B, 36).
+        s: Flow time in [0, 1], shape (B,).
+        cond: Standardized conditioning vector, shape (B, cond_dim).
+
+    Returns:
+        Predicted velocity field, shape (B, 36).
+
+    Architecture:
+        Embeds `s` with sinusoidal features + SiLU linear layer, concatenates
+        [z, cond, t_emb], passes through an input Dense-LayerNorm-SiLU block
+        followed by (num_layers - 1) residual blocks, and projects to target_dim.
     """
 
     target_dim: int = 36
@@ -80,23 +64,6 @@ class VelocityMLP(nn.Module):
 
     @nn.compact
     def __call__(self, z: jax.Array, s: jax.Array, cond: jax.Array) -> jax.Array:
-        """Author: wc2975.
-
-        Inputs:
-            z (jax.Array): Interpolated latent knot vector z_s, shape (B, target_dim).
-            s (jax.Array): Flow time scalar per sample in [0, 1], shape (B,).
-            cond (jax.Array): Normalized conditioning features, shape (B, cond_dim).
-
-        Outputs:
-            jax.Array: Predicted OT-CFM velocity field v(z_s, s | cond), shape (B, target_dim).
-
-        Pseudo-code:
-            t_emb <- SiLU(Dense(SinusoidalTimeEmbedding(s)))
-            h <- SiLU(LayerNorm(Dense(concat([z, cond, t_emb]))))
-            repeat (num_layers - 1) times:
-                h <- h + SiLU(LayerNorm(Dense(h)))
-            return Dense_target(h)
-        """
         t_emb = SinusoidalTimeEmbedding(self.time_embed_dim)(s)
         t_emb = nn.silu(nn.Dense(self.time_embed_dim)(t_emb))
 
@@ -117,10 +84,7 @@ class VelocityMLP(nn.Module):
 
 @dataclass
 class FlowCheckpoint:
-    """Serialized bundle of model config, Flax weights, normalization stats, and metrics.
-
-    Author: wc2975
-    """
+    """Bundled model config, Flax params, input/target normalization stats, and training metrics."""
 
     cfg: FlowModelConfig
     params: Any
@@ -132,22 +96,7 @@ class FlowCheckpoint:
 
 
 def save_checkpoint(path: str, ckpt: FlowCheckpoint) -> None:
-    """Serialize a FlowCheckpoint to disk as a pickle file.
-
-    Author: wc2975
-
-    Inputs:
-        path (str): Destination .pkl file path.
-        ckpt (FlowCheckpoint): Trained model weights, config, and normalization stats.
-
-    Outputs:
-        None (writes pickle file to path).
-
-    Pseudo-code:
-        move JAX params to host memory via jax.device_get
-        pack config dict, params, float32 mean/std arrays, and metrics
-        dump payload to path using pickle
-    """
+    """Move params to host and pickle a FlowCheckpoint to `path`."""
     payload = {
         "cfg": ckpt.cfg.__dict__,
         "params": jax.device_get(ckpt.params),
@@ -162,21 +111,7 @@ def save_checkpoint(path: str, ckpt: FlowCheckpoint) -> None:
 
 
 def load_checkpoint(path: str) -> FlowCheckpoint:
-    """Load a FlowCheckpoint pickle file and transfer parameters to the active JAX device.
-
-    Author: wc2975
-
-    Inputs:
-        path (str): Path to saved .pkl checkpoint.
-
-    Outputs:
-        FlowCheckpoint: Restored checkpoint with device-placed Flax params.
-
-    Pseudo-code:
-        unpickle payload from path
-        reconstruct FlowModelConfig and put params onto GPU/active device
-        return FlowCheckpoint
-    """
+    """Load a pickled FlowCheckpoint and place Flax params on the active JAX device."""
     with open(path, "rb") as f:
         payload = pickle.load(f)
     return FlowCheckpoint(
@@ -191,33 +126,21 @@ def load_checkpoint(path: str) -> FlowCheckpoint:
 
 
 def build_flow_sampler(ckpt: FlowCheckpoint, n_euler_steps: int = 4):
-    """Build a JIT-compatible sampler returning knot residuals of shape (n_samples, 4, 12).
+    """Build a JIT-compatible Euler ODE sampler returning knot deltas (n_samples, 4, 12) (wc2975).
 
-    Author: wc2975
+    Args:
+        ckpt: Trained FlowCheckpoint (warm_residual or cold_absolute).
+        n_euler_steps: Number of fixed-step explicit Euler updates from s=0 to 1.
 
-    Inputs:
-        ckpt (FlowCheckpoint): Loaded flow checkpoint (warm_residual or cold_absolute).
-        n_euler_steps (int): Number of explicit Euler ODE integration steps (default 4).
+    Returns:
+        Callable `sample_deltas(rng, context, y_ref, n_samples)` -> float32 array
+        of shape (n_samples, 4, 12) with knot 0 zeroed (pinned to y_ref[0]).
 
-    Outputs:
-        Callable: sample_deltas(rng, context, y_ref, n_samples) -> jax.Array of shape
-            (n_samples, 4, 12) representing additive spline knot proposals relative to y_ref
-            with knot 0 anchored to zero.
-
-    Pseudo-code:
-        bind Flax VelocityMLP, device params, normalization stats, and dt = 1/n_euler_steps
-        define sample_free_raw(rng, cond, n_samples):
-            z <- Normal(0, I) of shape (n_samples, 36)
-            for i = 0 .. n_euler_steps - 1:
-                z <- z + dt * v_theta(z, i * dt, normalize(cond))
-            return unnormalize(z)
-        define sample_deltas(rng, context, y_ref, n_samples):
-            if mode == "warm_residual":
-                free_deltas <- sample_free_raw(rng, concat(context, y_ref), n_samples)
-            else (mode == "cold_absolute"):
-                free_abs <- sample_free_raw(rng, context, n_samples)
-                free_deltas <- free_abs - y_ref[1:]
-            prepend zero knot-0 slice -> return shape (n_samples, 4, 12)
+    Sampling loop:
+        Draw z ~ N(0, I) in R^36, integrate z += (1/K) * v_theta(z, i/K, norm(cond))
+        for i = 0..K-1, and unnormalize. In warm_residual mode the output is
+        already a residual on knots 1..3; in cold_absolute mode we subtract
+        y_ref[1:] so the planner always receives additive deltas.
     """
     model = VelocityMLP(
         target_dim=ckpt.cfg.target_dim,
@@ -280,27 +203,11 @@ def cfm_loss_fn(
     target_norm: jax.Array,
     sigma_min: float = 1e-4,
 ) -> jax.Array:
-    """Straight-line OT-CFM velocity regression loss.
+    """Straight-line OT-CFM velocity regression loss (wc2975).
 
-    Author: wc2975
-
-    Inputs:
-        model (VelocityMLP): Flax velocity network module.
-        params (Any): Network parameter PyTree.
-        rng (jax.Array): JAX PRNGKey for sampling z0 and time s.
-        cond_norm (jax.Array): Standardized conditioning batch, shape (B, cond_dim).
-        target_norm (jax.Array): Standardized target batch z1, shape (B, 36).
-        sigma_min (float): Minimum OT interpolation noise floor (default 1e-4).
-
-    Outputs:
-        jax.Array: Scalar MSE loss between predicted velocity and OT conditional target.
-
-    Pseudo-code:
-        sample z0 ~ Normal(0, I) and s ~ Uniform(0, 1)
-        z_s <- (1 - (1 - sigma_min) * s) * z0 + s * z1
-        u_target <- z1 - (1 - sigma_min) * z0
-        v_pred <- model.apply(params, z_s, s, cond_norm)
-        return mean((v_pred - u_target)^2)
+    Samples z0 ~ N(0, I) and s ~ U(0, 1), interpolates
+    z_s = (1 - (1 - sigma_min) s) z0 + s * z1, and returns the MSE between
+    v_theta(z_s, s | cond_norm) and u_target = z1 - (1 - sigma_min) z0.
     """
     bs = target_norm.shape[0]
     rng_z, rng_s = jax.random.split(rng)

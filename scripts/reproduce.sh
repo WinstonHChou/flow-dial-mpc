@@ -1,27 +1,20 @@
 #!/usr/bin/env bash
-# End-to-end reproduction runner for Flow-DIAL-MPC (smoke, eval, or full modes).
+# End-to-end reproduction runner for Flow-DIAL-MPC (smoke, eval, or full).
+# Author: Winston Chou (wc2975)
 #
-# Author: Winston Wei-Han Chou (UNI: wc2975)
+# Usage: bash scripts/reproduce.sh [smoke|eval|full] [out_dir]
+# Optional env overrides in eval mode:
+#   WARM_CKPT, COLD_CKPT, WARM_TRAIN_JSON, COLD_TRAIN_JSON, OFFLINE_JSON
 #
-# Inputs:
-#   $1 (MODE):     "smoke" | "eval" | "full" (default: "smoke")
-#   $2 (OUT_ROOT): Output root directory (default: "repro_out/${MODE}")
-#   Optional env overrides in "eval" mode:
-#     WARM_CKPT, COLD_CKPT, WARM_TRAIN_JSON, COLD_TRAIN_JSON, OFFLINE_JSON
-#
-# Outputs:
-#   Isolated results, figures, checkpoints (smoke/full), repro.log under OUT_ROOT,
-#   and pass/fail status from scripts/verify_repro.py.
-#
-# Pseudo-code:
-#   Stage 0: verify JAX CUDA GPU visibility and package imports
-#   Stage 1: reproduce upstream native Go2 trot timing profile
-#   Stage 2: evaluate Gaussian DIAL-MPC baseline budget ladder
-#   Stage 3 (smoke/full): collect teacher trajectories and validation probes
-#   Stage 4 (smoke/full): train warm_residual & cold_absolute OT-CFM + offline MJX eval
-#   Stage 5: evaluate nominal Flow-DIAL, cold-start, direct B0, and Gaussian ablations
-#   Stage 6: evaluate zero-retrain +5 kg prior_shift and model_error mismatch regimes
-#   Stage 7: regenerate all 6 publication figures (PNG+PDF) and run verify_repro.py
+# Pipeline:
+#   0. Check CUDA GPU & package imports
+#   1. Native Go2 trot profiling
+#   2. Gaussian DIAL baseline ladder (B32..B4098)
+#   3. Teacher collection (smoke/full only)
+#   4. OT-CFM training + offline MJX eval (smoke/full only)
+#   5. Nominal Flow-DIAL + ablations
+#   6. +5 kg payload mismatch (prior_shift & model_error)
+#   7. Regenerate Figs. 1-6 and run verify_repro.py
 set -euo pipefail
 
 MODE="${1:-smoke}"

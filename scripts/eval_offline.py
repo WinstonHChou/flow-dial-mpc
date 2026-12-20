@@ -1,6 +1,6 @@
 """Offline proposal evaluation comparing flow vs Gaussian draws via MJX rollouts.
 
-Author: Winston Wei-Han Chou (UNI: wc2975)
+Author: Winston Chou (wc2975)
 """
 
 import argparse
@@ -42,23 +42,7 @@ SNAPSHOT_KEYS = (
 
 
 def load_val_probes(probe_dir: str, max_probes: int = 200):
-    """Load and deterministically subsample saved validation MJX state snapshots.
-
-    Author: wc2975
-
-    Inputs:
-        probe_dir (str): Directory containing probes_*.npz files from collect_data.py.
-        max_probes (int): Maximum number of probe states to return (default 200).
-
-    Outputs:
-        Dict[str, np.ndarray]: Stacked context, y_ref, y_dial, plan_max_rew, and
-            snap_* MJX state arrays for each probe state.
-
-    Pseudo-code:
-        load all probes_*.npz files and flatten (E, P, ...) into (N, ...)
-        if N > max_probes: deterministically subsample max_probes indices (seed=2026)
-        return merged probe dictionary
-    """
+    """Load saved validation MJX state snapshots and deterministically subsample up to `max_probes`."""
     paths = sorted(glob.glob(os.path.join(probe_dir, "probes_*.npz")))
     assert paths, f"No validation probes found in {probe_dir}"
     merged = {
@@ -91,31 +75,11 @@ def load_val_probes(probe_dir: str, max_probes: int = 200):
 
 
 def main():
-    """Benchmark warm/cold flow proposals vs Gaussian proposals on held-out MJX states.
+    """Compare warm/cold flow proposals against Gaussian draws on held-out MJX states (wc2975).
 
-    Author: wc2975
-
-    Inputs (CLI):
-        --warm-ckpt (str): Path to warm_residual checkpoint .pkl.
-        --cold-ckpt (str): Path to cold_absolute checkpoint .pkl.
-        --probe-dir (str): Directory of validation probe .npz files.
-        --max-probes (int): Number of held-out states to evaluate (default 200).
-        --euler-steps (str): Comma-separated Euler integration steps (default "2,4").
-        --n-cands (str): Comma-separated candidate counts N (default "32,64,128,256,512,1024").
-        --out-json (str): Destination JSON summary path.
-
-    Outputs:
-        Writes offline_eval.json containing inference latencies and best-of-N
-        win rates and reward margins over Gaussian proposals for each arm and N.
-
-    Pseudo-code:
-        load held-out probes and build JIT samplers for each checkpoint x euler_steps
-        measure synchronized flow sampling latency at max(n_cands)
-        for each probe state:
-            reconstruct exact MJX state via reconstruct_env_state()
-            roll out max_cand Gaussian draws and max_cand flow draws per arm
-            for each prefix N in n_cands: record best-of-N reward vs Gaussian and teacher
-        aggregate win rates, mean/median margins, and write JSON summary
+    Reconstructs each saved validation state, rolls out `max(n_cands)` flow and
+    Gaussian proposals in MJX, measures synchronized sampling latency, and writes
+    best-of-N win rates and reward margins to `--out-json`.
     """
     parser = argparse.ArgumentParser()
     parser.add_argument("--warm-ckpt", type=str, default="checkpoints/flow_warm_residual.pkl")

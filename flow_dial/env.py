@@ -1,6 +1,6 @@
-"""Unitree Go2 environment wrappers built on upstream dial-mpc (LeCAR-Lab/dial-mpc).
+"""Unitree Go2 MJX environment wrappers built on upstream dial-mpc.
 
-Author: Winston Wei-Han Chou (UNI: wc2975)
+Author: Winston Chou (wc2975)
 """
 
 from dataclasses import dataclass
@@ -25,21 +25,7 @@ from flow_dial.config import ControlledBenchmarkConfig, NativeReproConfig
 
 
 def make_native_trot_env(cfg: Optional[NativeReproConfig] = None) -> UnitreeGo2Env:
-    """Create the unmodified upstream unitree_go2_trot environment for timing repro.
-
-    Author: wc2975
-
-    Inputs:
-        cfg (Optional[NativeReproConfig]): Native config specifying env_name.
-
-    Outputs:
-        UnitreeGo2Env: Instantiated upstream Brax/MJX Go2 environment.
-
-    Pseudo-code:
-        load upstream unitree_go2_trot.yaml from dial_mpc examples
-        populate upstream UnitreeGo2EnvConfig dataclass from YAML dict
-        return brax_envs.get_environment(cfg.env_name, config=env_cfg)
-    """
+    """Instantiate the unmodified upstream unitree_go2_trot env from its YAML (wc2975)."""
     if cfg is None:
         cfg = NativeReproConfig()
     with open(get_example_path("unitree_go2_trot.yaml")) as f:
@@ -51,62 +37,29 @@ def make_native_trot_env(cfg: Optional[NativeReproConfig] = None) -> UnitreeGo2E
 
 @dataclass
 class ControlledGo2EnvConfig(UnitreeGo2EnvConfig):
-    """Extension of upstream UnitreeGo2EnvConfig adding torso payload mass.
-
-    Author: wc2975
-
-    Inputs (additional field):
-        extra_base_mass_kg (float): Mass in kg added to the Go2 'base' body (0 or 5.0).
-    """
+    """UnitreeGo2EnvConfig with an optional torso payload mass in kg (wc2975)."""
 
     extra_base_mass_kg: float = 0.0
 
 
 class ControlledGo2Env(UnitreeGo2Env):
-    """Go2 velocity-tracking env supporting per-episode commands and torso payload.
+    """Go2 velocity-tracking env supporting per-episode commands and torso payload (wc2975).
 
-    Author: wc2975
-
-    Subclasses upstream dial_mpc.envs.unitree_go2_env.UnitreeGo2Env without
-    modifying upstream source files. Adds: (1) configurable torso payload mass
-    in MJCF, (2) deterministic per-IC reset with arbitrary (qpos, qvel, cmd),
-    and (3) physical joint-limit termination checks plus yaw_err logging.
+    Subclasses upstream UnitreeGo2Env without modifying dial-mpc source files.
+    Adds configurable torso mass injection, explicit-IC resets, yaw error
+    tracking, and physical joint-limit termination checks.
     """
 
     def __init__(self, config: ControlledGo2EnvConfig):
-        """Author: wc2975.
-
-        Inputs:
-            config (ControlledGo2EnvConfig): Environment and payload configuration.
-
-        Outputs:
-            None (initializes parent UnitreeGo2Env and MJX System).
-
-        Pseudo-code:
-            store extra_base_mass_kg
-            invoke super().__init__(config) which calls self.make_system(config)
-        """
         self._extra_base_mass_kg = float(config.extra_base_mass_kg)
         super().__init__(config)
 
     def make_system(self, config: ControlledGo2EnvConfig) -> System:
-        """Load Go2 MJCF model, optionally add torso payload mass, and build Brax System.
+        """Load Go2 MJCF and optionally add torso payload mass before Brax conversion (wc2975).
 
-        Author: wc2975
-
-        Inputs:
-            config (ControlledGo2EnvConfig): Contains simulation timestep and payload mass.
-
-        Outputs:
-            System: Brax/MJX physics system with updated mass/inertia constants.
-
-        Pseudo-code:
-            load mjx_scene_force.xml into MuJoCo MjModel and set opt.timestep
-            if extra_base_mass_kg != 0:
-                locate body id for "base"
-                add extra_base_mass_kg to body_mass[base_id]
-                recompute derived model constants via mj_setConst
-            return mjcf.load_model(mj_model)
+        Reads mjx_scene_force.xml, adds `extra_base_mass_kg` to the "base" body,
+        recomputes MuJoCo inertia/mass constants via mj_setConst, and returns
+        the resulting Brax System.
         """
         model_path = get_model_path("unitree_go2", "mjx_scene_force.xml")
         mj_model = mujoco.MjModel.from_xml_path(str(model_path))
@@ -129,26 +82,17 @@ class ControlledGo2Env(UnitreeGo2Env):
         cmd_ang_vel: jax.Array,
         rng: jax.Array,
     ) -> State:
-        """Initialize MJX state from explicit pose, velocity, and velocity command.
+        """Reset MJX state from explicit (qpos, qvel) and per-episode velocity commands (wc2975).
 
-        Author: wc2975
+        Args:
+            qpos: Initial generalized positions (19,).
+            qvel: Initial generalized velocities (18,).
+            cmd_vel: Target linear velocity [vx, vy, 0] (3,).
+            cmd_ang_vel: Target angular velocity [0, 0, vyaw] (3,).
+            rng: JAX PRNGKey.
 
-        Inputs:
-            qpos (jax.Array): Initial generalized positions, shape (19,).
-            qvel (jax.Array): Initial generalized velocities, shape (18,).
-            cmd_vel (jax.Array): Target body linear velocity [vx, vy, 0], shape (3,).
-            cmd_ang_vel (jax.Array): Target body angular velocity [0, 0, vyaw], shape (3,).
-            rng (jax.Array): JAX PRNGKey for episode state.
-
-        Outputs:
-            State: Initial Brax State with populated state_info and observation.
-
-        Pseudo-code:
-            pipeline_state <- pipeline_init(qpos, qvel)
-            extract initial torso yaw and xyz position
-            populate state_info dict (targets, commands, yaw_tar, step=0, contact state)
-            compute observation via _get_obs(pipeline_state, state_info)
-            return State(pipeline_state, obs, reward=0, done=0, metrics={}, info=state_info)
+        Returns:
+            Initialized Brax State with zeroed step/contact trackers and initial yaw_tar.
         """
         pipeline_state = self.pipeline_init(qpos, qvel)
         init_yaw = math.quat_to_euler(pipeline_state.x.rot[self._torso_idx - 1])[2]
@@ -174,20 +118,7 @@ class ControlledGo2Env(UnitreeGo2Env):
         return State(pipeline_state, obs, reward, done, {}, state_info)
 
     def reset(self, rng: jax.Array) -> State:
-        """Reset to nominal standing pose with default velocity command.
-
-        Author: wc2975
-
-        Inputs:
-            rng (jax.Array): JAX PRNGKey.
-
-        Outputs:
-            State: Initial Brax State at default standing pose.
-
-        Pseudo-code:
-            build default cmd_vel and cmd_ang_vel from config
-            return reset_with_ic(init_q, zeros(nv), cmd_vel, cmd_ang_vel, rng)
-        """
+        """Reset to the nominal standing pose with default config velocity commands."""
         cmd_vel = jnp.array(
             [self._config.default_vx, self._config.default_vy, 0.0], dtype=jnp.float32
         )
@@ -199,27 +130,22 @@ class ControlledGo2Env(UnitreeGo2Env):
         )
 
     def step(self, state: State, action: jax.Array) -> State:
-        """Advance Go2 MJX dynamics by one control step and compute tracking reward/done.
+        """Step MJX dynamics by dt=0.02s and evaluate Go2 trot tracking reward/done (wc2975).
 
-        Author: wc2975
+        Args:
+            state: Current Brax/MJX State.
+            action: Normalized 12-DoF joint action in [-1, 1], shape (12,).
 
-        Inputs:
-            state (State): Current Brax/MJX environment State.
-            action (jax.Array): Normalized 12-DoF joint action in [-1, 1], shape (12,).
+        Returns:
+            Updated Brax State with reward, binary termination flag, and updated info.
 
-        Outputs:
-            State: Next Brax State with updated pipeline_state, obs, scalar reward,
-                binary termination flag done, and updated info (incl. yaw_err).
-
-        Pseudo-code:
-            convert action to joint targets or PD torques depending on leg_control
-            step MJX physics via pipeline_step(state.pipeline_state, ctrl)
-            ramp velocity targets linearly over ramp_up_time: alpha = min(t/ramp, 1)
-            compute gait foot-height tracking, uprightness, yaw, linear/angular velocity,
-                and torso height reward terms matching upstream weights
-            check termination: torso inverted OR outside physical_joint_range OR z < 0.18m
-            increment step counter and update yaw_tar, yaw_err, and foot contact trackers
-            return state.replace(...)
+        Steps:
+            1. Map action to joint targets or PD torques and step MJX physics.
+            2. Linearly ramp (vel_tar, ang_vel_tar) over ramp_up_time.
+            3. Evaluate upstream reward terms (gait foot height, uprightness,
+               integrated yaw, body linear/angular velocity, torso height).
+            4. Check termination against inversion, physical_joint_range, and z < 0.18 m.
+            5. Advance step counter, yaw_tar, wrapped yaw_err, and foot contact state.
         """
         rng, _ = jax.random.split(state.info["rng"], 2)
 
@@ -322,21 +248,7 @@ def make_controlled_go2_env(
     cfg: Optional[ControlledBenchmarkConfig] = None,
     extra_base_mass_kg: float = 0.0,
 ) -> ControlledGo2Env:
-    """Factory for ControlledGo2Env with optional torso payload mass.
-
-    Author: wc2975
-
-    Inputs:
-        cfg (Optional[ControlledBenchmarkConfig]): Shared benchmark hyperparameters.
-        extra_base_mass_kg (float): Extra torso payload mass in kg (default 0.0).
-
-    Outputs:
-        ControlledGo2Env: Configured Go2 MJX environment instance.
-
-    Pseudo-code:
-        construct ControlledGo2EnvConfig from cfg and extra_base_mass_kg
-        return ControlledGo2Env(env_cfg)
-    """
+    """Build a ControlledGo2Env from benchmark config and optional torso payload mass."""
     if cfg is None:
         cfg = ControlledBenchmarkConfig()
     env_cfg = ControlledGo2EnvConfig(
@@ -355,23 +267,7 @@ def make_controlled_go2_env(
 
 
 def extract_body_velocities(env: UnitreeGo2Env, state: State) -> Tuple[jax.Array, jax.Array]:
-    """Return body-frame linear velocity [vx, vy, vz] and angular velocity [wx, wy, wz].
-
-    Author: wc2975
-
-    Inputs:
-        env (UnitreeGo2Env): Go2 environment supplying torso body index.
-        state (State): Current Brax/MJX State.
-
-    Outputs:
-        Tuple[jax.Array, jax.Array]: (vb, wb), each shape (3,) in body frame (m/s, rad/s).
-
-    Pseudo-code:
-        idx <- env._torso_idx - 1
-        vb <- rotate world linear velocity xd.vel[idx] into body frame via x.rot[idx]
-        wb <- rotate world angular velocity xd.ang[idx] into body frame via x.rot[idx]
-        return (vb, wb)
-    """
+    """Rotate world torso linear and angular velocities into the robot body frame -> (vb, wb)."""
     x = state.pipeline_state.x
     xd = state.pipeline_state.xd
     idx = env._torso_idx - 1

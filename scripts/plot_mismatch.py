@@ -1,6 +1,6 @@
 """Plot +5 kg payload mismatch comparison (prior_shift vs model_error).
 
-Author: Winston Wei-Han Chou (UNI: wc2975)
+Author: Winston Chou (wc2975)
 """
 
 import argparse
@@ -14,19 +14,7 @@ import numpy as np
 
 
 def setup_style():
-    """Configure Matplotlib styling for the payload-mismatch figure.
-
-    Author: wc2975
-
-    Inputs:
-        None.
-
-    Outputs:
-        None (updates plt.rcParams).
-
-    Pseudo-code:
-        set font sizes, grid alpha, 180 dpi, and tight bbox save defaults
-    """
+    """Apply shared Matplotlib typography and grid defaults."""
     plt.rcParams.update({
         "font.size": 10,
         "axes.titlesize": 11,
@@ -41,22 +29,7 @@ def setup_style():
 
 
 def extract_mismatch_curve(results_dict: dict, regime: str, arm: str):
-    """Extract sorted budget-response arrays for a given (regime, arm) in mismatch_summary.json.
-
-    Author: wc2975
-
-    Inputs:
-        results_dict (dict): Results dict from mismatch_summary.json.
-        regime (str): "prior_shift" or "model_error".
-        arm (str): Arm identifier (e.g., "gauss", "flow_rho50", "flow_cold_rho50").
-
-    Outputs:
-        Optional[dict]: Sorted arrays of b_step, success rate + CI, and penRMSE + CI.
-
-    Pseudo-code:
-        filter results_dict by regime, arm, and b_step > 0; sort ascending by b_step
-        return dict of NumPy arrays (or None if empty)
-    """
+    """Extract budget-sorted success, penalized RMSE, and flow-weight arrays for `(regime, arm)`."""
     rows = [
         r for r in results_dict.values()
         if r["regime"] == regime and r["arm"] == arm and r["b_step"] > 0
@@ -78,23 +51,7 @@ def extract_mismatch_curve(results_dict: dict, regime: str, arm: str):
 
 
 def main():
-    """Generate Fig. 6 (2x2 grid of success & penRMSE across prior_shift and model_error).
-
-    Author: wc2975
-
-    Inputs (CLI):
-        --mismatch-json (str), --flow-arm (str), --fig-dir (str).
-
-    Outputs:
-        Writes fig6_mismatch.png and fig6_mismatch.pdf in fig_dir.
-
-    Pseudo-code:
-        load mismatch_summary.json
-        for each regime in (prior_shift, model_error):
-            plot Gaussian DIAL, Flow-DIAL warm_residual, Flow-DIAL cold_absolute,
-                and direct open-loop B0 reference line for success % and penRMSE
-        save PNG and PDF to fig_dir
-    """
+    """Render Fig. 6 (2x2 grid of success rate and penRMSE across prior_shift and model_error) (wc2975)."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--mismatch-json", type=str, default="data/results/mismatch_summary.json")
     parser.add_argument("--flow-arm", type=str, default="flow_rho50")

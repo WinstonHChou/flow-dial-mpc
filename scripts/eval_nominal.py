@@ -1,6 +1,6 @@
 """Evaluate Flow-DIAL and nominal ablations on the 50-IC nominal benchmark.
 
-Author: Winston Wei-Han Chou (UNI: wc2975)
+Author: Winston Chou (wc2975)
 """
 
 import argparse
@@ -45,21 +45,7 @@ METRICS_KEYS = (
 
 
 def auto_batch_size(nsample: int, n_eps: int) -> int:
-    """Choose largest GPU-safe episode batch size dividing n_eps for a given nsample.
-
-    Author: wc2975
-
-    Inputs:
-        nsample (int): Candidate samples per iteration.
-        n_eps (int): Number of initial conditions to evaluate.
-
-    Outputs:
-        int: Batch size dividing n_eps.
-
-    Pseudo-code:
-        pick ceiling bs (25/10/5/2) from nsample
-        return largest cand <= min(bs, n_eps) such that n_eps % cand == 0
-    """
+    """Pick the largest GPU-safe episode batch size dividing `n_eps` for a given `nsample`."""
     if nsample <= 31:
         bs = 25
     elif nsample <= 127:
@@ -75,43 +61,14 @@ def auto_batch_size(nsample: int, n_eps: int) -> int:
 
 
 def atomic_savez(path: str, **arrays):
-    """Atomically write a NumPy .npz archive via temporary file rename.
-
-    Author: wc2975
-
-    Inputs:
-        path (str): Target .npz path.
-        **arrays: Named arrays to save.
-
-    Outputs:
-        None.
-
-    Pseudo-code:
-        np.savez(path + ".tmp.npz", **arrays)
-        os.replace(tmp, path)
-    """
+    """Write a `.npz` archive via temp file + `os.replace`."""
     tmp = path + ".tmp.npz"
     np.savez(tmp, **arrays)
     os.replace(tmp, path)
 
 
 def parse_arm_spec(arm: str, rho_override: float):
-    """Map an arm name to (kind, rho, execute_best).
-
-    Author: wc2975
-
-    Inputs:
-        arm (str): Arm identifier (e.g., "flow_rho50", "flow_cold_rho50",
-            "direct_flow", "gauss_best", "gauss_div").
-        rho_override (float): Explicit rho override if >= 0.0.
-
-    Outputs:
-        Tuple[str, float, bool]: (kind in {"flow","direct","gauss_best"}, rho, execute_best).
-
-    Pseudo-code:
-        check special arm names (gauss_best, gauss_div, direct_flow*)
-        else apply rho_override if >= 0, or infer rho from arm name substring
-    """
+    """Resolve an arm name (e.g. `flow_rho50`, `direct_flow`, `gauss_best`) into `(kind, rho, execute_best)`."""
     if arm == "gauss_best":
         return "gauss_best", 0.0, True
     if arm == "gauss_div":
@@ -142,27 +99,7 @@ def measure_flow_step_latency(
     n_warmup: int = 5,
     n_iters: int = 25,
 ):
-    """Measure synchronized per-step wall-clock latency for Flow-DIAL (context + flow + MJX).
-
-    Author: wc2975
-
-    Inputs:
-        planner (HeadlessDIALPlanner): Configured Go2 planner.
-        state (State): Go2 MJX state.
-        rng (jax.Array): JAX PRNGKey.
-        sample_deltas_fn (Callable): Flow proposal sampler (or None for rho=0).
-        rho (float): Flow mixture fraction at iteration 0.
-        n_warmup (int), n_iters (int): Warmup and timed iteration counts.
-
-    Outputs:
-        Dict[str, float]: median_ms, mean_ms, p95_ms, iqr_ms, effective_hz.
-
-    Pseudo-code:
-        JIT-compile full Flow-DIAL step: env.step -> extract_context -> shift ->
-            sample_deltas_fn(n_flow) -> iter-0 mixed rollout -> remaining Gaussian iters
-        run n_warmup steps then time n_iters steps with block_until_ready()
-        return latency summary dictionary
-    """
+    """Time one synchronized Flow-DIAL step (env.step + context + flow sampling + DIAL annealing) (wc2975)."""
     torso_idx = planner.env._torso_idx - 1
     dt = planner.cfg.dt
     step_factors = planner.make_diffuse_factors(planner.cfg.ndiffuse)
@@ -230,25 +167,7 @@ def measure_direct_step_latency(
     n_warmup: int = 5,
     n_iters: int = 25,
 ):
-    """Measure synchronized per-step wall-clock latency for direct open-loop flow (B_step=0).
-
-    Author: wc2975
-
-    Inputs:
-        planner (HeadlessDIALPlanner): Planner providing env and spline shift.
-        state (State): Go2 MJX state.
-        rng (jax.Array): JAX PRNGKey.
-        sample_deltas_fn (Callable): Flow proposal sampler.
-        n_avg (int): Number of flow samples averaged per step.
-        n_warmup (int), n_iters (int): Warmup and timed iteration counts.
-
-    Outputs:
-        Dict[str, float]: median_ms, mean_ms, p95_ms, iqr_ms, effective_hz.
-
-    Pseudo-code:
-        JIT-compile env.step -> extract_context -> shift -> sample_deltas_fn -> mean clip
-        warm up and time n_iters synchronized calls; return latency summary dict
-    """
+    """Time one synchronized direct open-loop flow step (`B_step = 0`)."""
     torso_idx = planner.env._torso_idx - 1
     dt = planner.cfg.dt
 
@@ -290,23 +209,7 @@ def measure_direct_step_latency(
 
 
 def score_with_extras(logs_i: dict, bench_cfg: ControlledBenchmarkConfig) -> dict:
-    """Score one episode and attach pre-failure mean elite_diversity and flow_weight_share.
-
-    Author: wc2975
-
-    Inputs:
-        logs_i (dict): Per-step episode arrays for a single rollout.
-        bench_cfg (ControlledBenchmarkConfig): Threshold and penalty parameters.
-
-    Outputs:
-        dict: Episode metrics from score_episode() plus elite_diversity and flow_weight_share.
-
-    Pseudo-code:
-        ep_m <- score_episode(logs_i, eps, failure_penalty_mult)
-        slice valid post-init steps [1 : first_fail_step]
-        compute mean elite_diversity and mean flow_weight_share (or NaN if absent)
-        return ep_m
-    """
+    """Run `score_episode` and attach pre-failure mean `elite_diversity` and `flow_weight_share`."""
     ep_m = score_episode(
         vb=logs_i["vb"],
         wb=logs_i["wb"],
@@ -347,29 +250,11 @@ def run_arm_budget(
     batch_size: int = 0,
     overwrite: bool = False,
 ):
-    """Run resumable per-seed nominal evaluation for one (arm, budget) cell.
+    """Run resumable per-seed nominal evaluation for one `(arm, budget)` cell (wc2975).
 
-    Author: wc2975
-
-    Inputs:
-        env (ControlledGo2Env): Nominal Go2 environment.
-        bench_cfg (ControlledBenchmarkConfig): Shared benchmark config.
-        arm (str), kind (str), rho (float), execute_best (bool): Arm specification.
-        budget (BudgetSpec): Sampling budget spec (ignored/B0 when kind == "direct").
-        sample_deltas_fn (Callable): Flow sampler (or None for Gaussian arms).
-        ics (dict), n_ics (int), seeds (tuple): Frozen nominal ICs and seeds.
-        shard_dir (str): Directory for shards and latency JSON files.
-        n_avg_direct (int), batch_size (int), overwrite (bool): Execution options.
-
-    Outputs:
-        None (writes <arm>__<bname>__seed<k>.npz and latency JSON in shard_dir).
-
-    Pseudo-code:
-        skip already-completed seed shards unless overwrite=True
-        measure single-step latency for this (arm, budget) if not cached
-        select batch size via auto_batch_size(budget.nsample, n_ics)
-        build batched JIT runner (direct, gauss_best, or flow)
-        for each pending seed: run all IC batches, score with extras, atomically save shard
+    Caches single-step latency JSON, builds the matching batched runner (direct,
+    best-candidate Gaussian, or Flow-DIAL), runs pending seeds, and writes
+    `<arm>__<bname>__seed<k>.npz`.
     """
     bname = "B0" if kind == "direct" else budget.name
     pending_seeds = []
@@ -498,26 +383,7 @@ def merge_nominal_shards(
     out_dir: str,
     baseline_grids_path: str,
 ):
-    """Merge all nominal shards, run paired cluster bootstrap vs Gaussian, and save outputs.
-
-    Author: wc2975
-
-    Inputs:
-        bench_cfg (ControlledBenchmarkConfig): Non-inferiority and bootstrap settings.
-        shard_dir (str): Directory containing <arm>__<budget>__seed*.npz shards.
-        out_dir (str): Output directory for nominal_summary.json and nominal_grids.npz.
-        baseline_grids_path (str): Path to baseline_dial_grids.npz for paired tests.
-
-    Outputs:
-        None (writes nominal_summary.json and nominal_grids.npz; prints summary table).
-
-    Pseudo-code:
-        group shards by (arm, budget); stack seeds into (N_ic, N_seeds) metric grids
-        compute 95% cluster-bootstrap CIs and mean elite_diversity / flow_weight_share
-        pair each cell against matched-budget Gaussian DIAL and full-budget B4098 Gaussian
-        test non-inferiority (delta_succ_lb95 >= -0.05 and rmse_ratio_ub95 <= 1.10)
-        save nominal_summary.json and nominal_grids.npz
-    """
+    """Merge nominal shards, run paired cluster-bootstrap + non-inferiority tests vs Gaussian, and save outputs (wc2975)."""
     budget_map = {b.name: b for b in BUDGET_LADDER}
     baseline_grids = (
         np.load(baseline_grids_path) if os.path.exists(baseline_grids_path) else None
@@ -657,25 +523,7 @@ def merge_nominal_shards(
 
 
 def main():
-    """CLI entry point for nominal Flow-DIAL and ablation evaluations.
-
-    Author: wc2975
-
-    Inputs (CLI):
-        --arm, --rho, --ckpt, --euler-steps, --n-avg-direct, --budgets,
-        --n-ics, --seeds, --batch-size, --out-dir, --baseline-grids,
-        --overwrite, --merge-only.
-
-    Outputs:
-        Updates shards in <out-dir>/shards_nominal/ and writes merged
-        nominal_summary.json and nominal_grids.npz.
-
-    Pseudo-code:
-        parse CLI flags; if --merge-only, run merge_nominal_shards() and exit
-        load flow checkpoint and build Euler sampler if arm uses flow proposals
-        iterate over requested budgets calling run_arm_budget()
-        merge all nominal shards into nominal_summary.json and nominal_grids.npz
-    """
+    """CLI entry point for nominal Flow-DIAL and ablation evaluations."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--arm", type=str, default="flow_rho50")
     parser.add_argument("--rho", type=float, default=-1.0)

@@ -1,6 +1,6 @@
 """Evaluate Gaussian DIAL-MPC across the sampling-budget ladder (B32..B4098).
 
-Author: Winston Wei-Han Chou (UNI: wc2975)
+Author: Winston Chou (wc2975)
 """
 
 import argparse
@@ -42,25 +42,7 @@ METRICS_KEYS = (
 def measure_step_latency(
     planner: HeadlessDIALPlanner, state, rng, n_warmup: int = 5, n_iters: int = 25
 ):
-    """Benchmark synchronized single-step wall-clock latency for Gaussian DIAL-MPC.
-
-    Author: wc2975
-
-    Inputs:
-        planner (HeadlessDIALPlanner): Configured DIAL-MPC planner.
-        state (State): Initial Go2 MJX state.
-        rng (jax.Array): JAX PRNGKey.
-        n_warmup (int): Untimed JIT warmup steps (default 5).
-        n_iters (int): Timed synchronized steps (default 25).
-
-    Outputs:
-        Dict[str, float]: median_ms, mean_ms, p95_ms, iqr_ms, effective_hz.
-
-    Pseudo-code:
-        JIT-compile one_control_step = env.step + shift + plan_gaussian(ndiffuse)
-        run n_warmup steps with block_until_ready()
-        time n_iters synchronized steps and return summary latency statistics
-    """
+    """Time a single synchronized Gaussian DIAL-MPC control step (env.step + shift + plan)."""
     Y_ref = jnp.zeros((planner.n_knots, planner.nu), dtype=jnp.float32)
 
     @jax.jit
@@ -94,21 +76,7 @@ def measure_step_latency(
 
 
 def auto_batch_size(nsample: int, n_eps: int) -> int:
-    """Choose largest GPU-safe episode batch size dividing n_eps for a given nsample.
-
-    Author: wc2975
-
-    Inputs:
-        nsample (int): Candidate samples per iteration.
-        n_eps (int): Total episodes to batch over.
-
-    Outputs:
-        int: Batch size bs dividing n_eps (in [1, 25]).
-
-    Pseudo-code:
-        pick ceiling bs based on nsample (25/10/5/2 for memory scaling)
-        scan downward from min(bs, n_eps) to 1 and return first divisor of n_eps
-    """
+    """Pick the largest GPU-safe episode batch size dividing `n_eps` for a given `nsample`."""
     if nsample <= 31:
         bs = 25
     elif nsample <= 127:
@@ -138,34 +106,11 @@ def run_budget_shards(
     ic_start: int = 0,
     ic_end: int = -1,
 ):
-    """Run resumable per-seed Gaussian DIAL-MPC episodes and save metric shards.
+    """Run resumable per-seed Gaussian DIAL-MPC evaluations for one budget (wc2975).
 
-    Author: wc2975
-
-    Inputs:
-        env (ControlledGo2Env): Nominal (or mass-shifted) Go2 MJX environment.
-        bench_cfg (ControlledBenchmarkConfig): Shared benchmark parameters.
-        budget (BudgetSpec): Sampling budget specification (nsample, ndiffuse).
-        ics (dict): Frozen initial-condition dictionary.
-        n_ics (int): Number of ICs to evaluate.
-        seeds (tuple): Evaluation seed integers (e.g., (0, 1, 2)).
-        shard_dir (str): Directory for per-seed .npz shard files and latency JSON.
-        out_name (str): Filename prefix (default "baseline_dial").
-        execute_best (bool): If True, execute argmax candidate instead of mean.
-        batch_size (int): Explicit batch size (0 = auto_batch_size).
-        overwrite (bool): If True, recompute existing shards.
-        ic_start (int), ic_end (int): Optional slice over IC indices.
-
-    Outputs:
-        None (writes <out_name>__<budget>__seed<k>.npz and latency JSON in shard_dir).
-
-    Pseudo-code:
-        filter seeds to pending shards; return if all exist
-        build HeadlessDIALPlanner and measure single-step latency if missing
-        choose batch size bs dividing n_slice; build batched/single episode runner
-        for each pending seed:
-            resume from partial shard if present; run IC batches via JIT runner
-            score each episode with score_episode() and atomically save seed shard
+    Skips completed seed shards (and resumes `.partial.npz` checkpoints if present),
+    caches single-step latency JSON, batches episodes across ICs, and writes
+    `<out_name>__<budget>__seed<k>.npz` to `shard_dir`.
     """
     if ic_end < 0 or ic_end > n_ics:
         ic_end = n_ics
@@ -352,27 +297,7 @@ def merge_shards(
     out_name: str,
     execute_best: bool = False,
 ):
-    """Aggregate per-seed baseline shards, compute cluster-bootstrap CIs, and save JSON/NPZ.
-
-    Author: wc2975
-
-    Inputs:
-        bench_cfg (ControlledBenchmarkConfig): Bootstrap and threshold config.
-        shard_dir (str): Directory containing per-seed shard .npz files.
-        out_dir (str): Output directory for merged summary JSON and grids NPZ.
-        out_name (str): Prefix (e.g., "baseline_dial").
-        execute_best (bool): Metadata flag recorded in summary JSON.
-
-    Outputs:
-        None (writes <out_dir>/<out_name>.json and <out_dir>/<out_name>_grids.npz).
-
-    Pseudo-code:
-        for each budget in BUDGET_LADDER:
-            load and stack all seed shards into (N_ic, N_seeds) metric grids
-            compute 95% cluster-bootstrap CIs via cluster_mean_ci95()
-        if B4098 reference exists, compute paired non-inferiority vs B4098 for each budget
-        write merged JSON summary and grids NPZ; print summary table
-    """
+    """Stack per-seed shards into `(N_ic, N_seeds)` grids, compute cluster-bootstrap CIs, and save JSON/NPZ (wc2975)."""
     all_summaries = {}
     all_grids = {}
 
@@ -483,22 +408,7 @@ def merge_shards(
 
 
 def main():
-    """CLI entry point for the Gaussian DIAL-MPC nominal budget sweep.
-
-    Author: wc2975
-
-    Inputs (CLI):
-        --n-ics, --seeds, --budgets, --out-dir, --out-name, --execute-best,
-        --extra-mass, --batch-size, --ic-start, --ic-end, --overwrite, --merge-only.
-
-    Outputs:
-        Produces <out-dir>/<out-name>.json and <out-dir>/<out-name>_grids.npz.
-
-    Pseudo-code:
-        parse CLI arguments and ensure frozen benchmark IC sets exist
-        if not --merge-only: run run_budget_shards() for every requested budget
-        call merge_shards() to aggregate statistics and write final outputs
-    """
+    """CLI entry point for the Gaussian DIAL-MPC nominal budget sweep."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--n-ics", type=int, default=50)
     parser.add_argument("--seeds", type=str, default="0,1,2")

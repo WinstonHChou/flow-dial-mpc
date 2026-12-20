@@ -1,6 +1,6 @@
 """Velocity-tracking metrics, failure-penalized RMSE, and cluster bootstrap.
 
-Author: Winston Wei-Han Chou (UNI: wc2975)
+Author: Winston Chou (wc2975)
 """
 
 from typing import Dict, Tuple
@@ -19,33 +19,26 @@ def score_episode(
     failure_penalty_mult: float = 2.0,
     yaw_err: np.ndarray = None,
 ) -> Dict[str, float]:
-    """Score a single episode on planar velocity tracking (vx, vy) and survival.
+    """Score a single rollout on planar velocity tracking (vx, vy) and survival (wc2975).
 
-    Author: wc2975
+    Args:
+        vb, wb: Body linear/angular velocities, shape (T, 3).
+        vel_tar, ang_vel_tar: Ramped velocity targets, shape (T, 3).
+        done, rewards: Per-step termination flag and reward, shape (T,).
+        eps: Tracking RMSE threshold for episode success (m/s).
+        failure_penalty_mult: Multiplier on `eps` applied to all steps from the
+            first failure onward when computing failure-penalized RMSE.
+        yaw_err: Optional wrapped yaw error trajectory, shape (T,).
 
-    Inputs:
-        vb (np.ndarray): Body linear velocity trajectory, shape (T, 3).
-        wb (np.ndarray): Body angular velocity trajectory, shape (T, 3).
-        vel_tar (np.ndarray): Ramped target linear velocity, shape (T, 3).
-        ang_vel_tar (np.ndarray): Ramped target angular velocity, shape (T, 3).
-        done (np.ndarray): Per-step termination flags (>0.5 means failed), shape (T,).
-        rewards (np.ndarray): Per-step MJX rewards, shape (T,).
-        eps (float): Success threshold on raw planar velocity RMSE (default 0.20 m/s).
-        failure_penalty_mult (float): Post-failure RMSE penalty multiplier (default 2.0).
-        yaw_err (Optional[np.ndarray]): Per-step wrapped yaw error, shape (T,).
+    Returns:
+        Dict of scalar metrics (survived, success, first_fail_step, raw_rmse,
+        penalized_rmse, mean_reward, vx/vy/wz/yaw_rmse).
 
-    Outputs:
-        Dict[str, float]: Episode metrics including survived, success, first_fail_step,
-            raw_rmse, penalized_rmse, mean_reward, vx_rmse, vy_rmse, wz_rmse, yaw_rmse.
-
-    Pseudo-code:
-        compute per-step planar MSE: 0.5 * ((vx - vx_tar)^2 + (vy - vy_tar)^2)
-        find first_fail_step where done > 0.5 (or T if episode survived)
-        copy step MSE into penalized_mse; if failed, replace [first_fail_step:]
-            with (failure_penalty_mult * eps)^2
-        raw_rmse <- sqrt(mean(step_mse)); penalized_rmse <- sqrt(mean(penalized_mse))
-        success <- survived AND (raw_rmse < eps)
-        return dict of all scalar summary metrics
+    Outline:
+        1. Compute per-step planar MSE: 0.5 * ((vx - vx_tar)^2 + (vy - vy_tar)^2).
+        2. Locate first_fail_step where done > 0.5; overwrite post-failure MSE
+           steps with (failure_penalty_mult * eps)^2 for penalized_rmse.
+        3. Mark episode successful iff it survived all T steps and raw_rmse < eps.
     """
     vb = np.asarray(vb, dtype=np.float64)
     wb = np.asarray(wb, dtype=np.float64)
@@ -104,30 +97,21 @@ def paired_cluster_bootstrap(
     alpha: float = 0.05,
     seed: int = 12345,
 ) -> Dict[str, float]:
-    """Paired cluster bootstrap over initial-condition units (arrays of shape N_ic x N_seeds).
+    """Paired cluster bootstrap over initial-condition units (wc2975).
 
-    Author: wc2975
+    Args:
+        success_cand, rmse_cand: Candidate grids, shape (N_ic, N_seeds).
+        success_ref, rmse_ref: Reference grids, shape (N_ic, N_seeds).
+        n_resamples, alpha, seed: Bootstrap sample count, significance level, RNG seed.
 
-    Inputs:
-        success_cand (np.ndarray): Candidate episode success grid, shape (N_ic, N_seeds).
-        rmse_cand (np.ndarray): Candidate penalized RMSE grid, shape (N_ic, N_seeds).
-        success_ref (np.ndarray): Reference episode success grid, shape (N_ic, N_seeds).
-        rmse_ref (np.ndarray): Reference penalized RMSE grid, shape (N_ic, N_seeds).
-        n_resamples (int): Number of bootstrap resamples (default 10000).
-        alpha (float): Significance level (default 0.05).
-        seed (int): Deterministic RNG seed.
+    Returns:
+        Dict with point estimates, one-sided non-inferiority bounds
+        (delta_success_lb95, rmse_ratio_ub95), and two-sided 95% CIs.
 
-    Outputs:
-        Dict[str, float]: Point estimates, one-sided non-inferiority bounds
-            (delta_success_lb95, rmse_ratio_ub95), and two-sided 95% CIs.
-
-    Pseudo-code:
-        average each metric across seeds to obtain per-IC cluster means (length N_ic)
-        draw n_resamples index sets of size N_ic with replacement
-        for each resample:
-            delta_s <- mean(sc_ic[idx]) - mean(sr_ic[idx])
-            rmse_ratio <- mean(rc_ic[idx]) / max(mean(rr_ic[idx]), 1e-12)
-        return point estimates and empirical quantiles at alpha/2, alpha, 1-alpha, 1-alpha/2
+    Outline:
+        Collapse each (N_ic, N_seeds) grid to per-IC cluster means, draw
+        `n_resamples` bootstrap index sets of size N_ic with replacement, and
+        take empirical quantiles of the paired success difference and RMSE ratio.
     """
     success_cand = np.asarray(success_cand, dtype=np.float64)
     rmse_cand = np.asarray(rmse_cand, dtype=np.float64)
@@ -164,24 +148,7 @@ def cluster_mean_ci95(
     n_resamples: int = 10000,
     seed: int = 12345,
 ) -> Tuple[float, float, float]:
-    """Two-sided 95% cluster-bootstrap confidence interval for shape (N_ic, N_seeds).
-
-    Author: wc2975
-
-    Inputs:
-        values (np.ndarray): Metric grid of shape (N_ic, N_seeds).
-        n_resamples (int): Number of bootstrap resamples (default 10000).
-        seed (int): Deterministic RNG seed.
-
-    Outputs:
-        Tuple[float, float, float]: (point_mean, ci95_low, ci95_high).
-
-    Pseudo-code:
-        ic_means <- mean(values, axis=1)
-        sample n_resamples sets of N_ic cluster indices with replacement
-        boot <- mean(ic_means[idx], axis=1)
-        return (mean(ic_means), quantile(boot, 0.025), quantile(boot, 0.975))
-    """
+    """Two-sided 95% cluster-bootstrap CI over IC means for a (N_ic, N_seeds) grid -> (mean, lo, hi)."""
     values = np.asarray(values, dtype=np.float64)
     ic_means = values.mean(axis=1)
     n_ic = len(ic_means)
