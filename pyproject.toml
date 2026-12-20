@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flow-dial-mpc"
+version = "0.1.0"
+description = "Conditional flow-matching proposals for full-order legged DIAL-MPC (Unitree Go2)"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+  { name = "Winston Chou", email = "wc2975@columbia.edu" },
+]
+dependencies = [
+  "jax>=0.6.0",
+  "flax>=0.10.0",
+  "optax>=0.2.0",
+  "brax>=0.10.5",
+  "mujoco>=3.2.5",
+  "jax-cosmo>=0.1.0",
+  "numpy>=1.26.0",
+  "matplotlib>=3.9.0",
+  "PyYAML>=6.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["flow_dial*"]

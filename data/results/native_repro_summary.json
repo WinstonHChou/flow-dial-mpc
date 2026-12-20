@@ -1,0 +1,84 @@
+{
+  "config": {
+    "env_name": "unitree_go2_walk",
+    "seed": 0,
+    "n_steps": 400,
+    "nsample": 2048,
+    "hsample": 16,
+    "hnode": 4,
+    "ndiffuse": 2,
+    "ndiffuse_init": 10,
+    "temp_sample": 0.05,
+    "horizon_diffuse_factor": 0.9,
+    "traj_diffuse_factor": 0.5,
+    "sigma_scale": 1.0,
+    "dt": 0.02,
+    "timestep": 0.02,
+    "leg_control": "torque",
+    "action_scale": 1.0,
+    "default_vx": 0.8,
+    "default_vy": 0.0,
+    "default_vyaw": 0.0,
+    "ramp_up_time": 1.0,
+    "gait": "trot"
+  },
+  "budget": {
+    "b_step_ordinary": 4098,
+    "b_init_t0": 20490,
+    "total_episode_rollout_evals": 1655592,
+    "physics_steps_per_ordinary_step": 69666
+  },
+  "metrics_full_400": {
+    "survived": 0.0,
+    "success": 0.0,
+    "first_fail_step": 32.0,
+    "raw_rmse": 0.2792226561687172,
+    "lin_vel_rmse": 0.04458943023240211,
+    "penalized_rmse": 0.48341150662607646,
+    "mean_reward": -0.03162812342576217,
+    "vx_rmse": 0.04438562469465088,
+    "vy_rmse": 0.04479230846212449,
+    "wz_rmse": 0.4794991559709365
+  },
+  "metrics_steady_state_after_1s": {
+    "survived": 0.0,
+    "success": 0.0,
+    "first_fail_step": 21.0,
+    "raw_rmse": 0.27804572153242124,
+    "lin_vel_rmse": 0.04594002911842233,
+    "penalized_rmse": 0.4895576779278637,
+    "mean_reward": -0.02824190253458385,
+    "vx_rmse": 0.045200331938849446,
+    "vy_rmse": 0.04666800342226791,
+    "wz_rmse": 0.4771868577786392
+  },
+  "episode_timing": {
+    "t0_init_plus_jit_ms": 19507.395748005365,
+    "steady_median_ms": 52.173358999425545,
+    "steady_mean_ms": 52.15776735165929,
+    "steady_p95_ms": 53.341464296681806,
+    "steady_hz": 19.166870203066868
+  },
+  "component_profile": {
+    "ndiffuse": 2,
+    "nsample": 2048,
+    "b_step": 4098,
+    "physics_steps_per_control_step": 69666,
+    "spline_sample_ms_per_iter": 0.8040705070015974,
+    "rollout_ms_per_iter": 24.597886003903113,
+    "update_ms_per_iter": 0.41099550435319543,
+    "env_step_and_shift_ms": 2.7188759995624423,
+    "fused_plan_ms_per_step": 48.260116498568095,
+    "fused_plan_iqr_ms": 0.7296457442862447,
+    "total_control_step_ms": 50.97899249813054,
+    "effective_hz": 19.615923167502206,
+    "rollout_fraction_of_sum": 0.905252942059528,
+    "rollout_fraction_of_fused_total": 0.9650204838710827
+  },
+  "memory": {
+    "vm_rss_gb": 2.2763023376464844,
+    "jax_in_use_gb": 0.00788259506225586,
+    "jax_peak_gb": 0.08054804801940918,
+    "jax_limit_gb": 91.26721572875977
+  }
+}

@@ -1,0 +1,311 @@
+{
+  "n_probes": 200,
+  "incumbent_mean_rew": -0.3004339039325714,
+  "dial_teacher_mean_rew": -0.2858204245567322,
+  "inference_latency_ms": {
+    "euler2": {
+      "32": 0.8150490029947832,
+      "64": 0.3234009927837178,
+      "128": 0.9786569862626493,
+      "256": 1.0513214801903814,
+      "512": 0.30773649632465094,
+      "1024": 0.5238884768914431
+    },
+    "euler4": {
+      "32": 0.40916050784289837,
+      "64": 0.32018400088418275,
+      "128": 0.4842810012632981,
+      "256": 0.471792503958568,
+      "512": 0.5622489989036694,
+      "1024": 0.8447209984296933
+    }
+  },
+  "gaussian": {
+    "32": {
+      "best_rew_mean": -0.4378674626350403,
+      "best_rew_median": -0.4080638289451599,
+      "cand_mean_rew": -1.0914307832717896,
+      "beat_incumbent_rate": 0.0
+    },
+    "64": {
+      "best_rew_mean": -0.41253307461738586,
+      "best_rew_median": -0.3581346273422241,
+      "cand_mean_rew": -1.0971163511276245,
+      "beat_incumbent_rate": 0.0
+    },
+    "128": {
+      "best_rew_mean": -0.3957606256008148,
+      "best_rew_median": -0.34728726744651794,
+      "cand_mean_rew": -1.1011141538619995,
+      "beat_incumbent_rate": 0.0
+    },
+    "256": {
+      "best_rew_mean": -0.3785622715950012,
+      "best_rew_median": -0.34169816970825195,
+      "cand_mean_rew": -1.102001667022705,
+      "beat_incumbent_rate": 0.02
+    },
+    "512": {
+      "best_rew_mean": -0.36403438448905945,
+      "best_rew_median": -0.31444603204727173,
+      "cand_mean_rew": -1.1031650304794312,
+      "beat_incumbent_rate": 0.025
+    },
+    "1024": {
+      "best_rew_mean": -0.3535620868206024,
+      "best_rew_median": -0.30904459953308105,
+      "cand_mean_rew": -1.1041024923324585,
+      "beat_incumbent_rate": 0.035
+    }
+  },
+  "arms": {
+    "warm_euler2": {
+      "32": {
+        "best_rew_mean": -0.27922913432121277,
+        "best_rew_median": -0.24116173386573792,
+        "cand_mean_rew": -0.28916165232658386,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.1586383432149887,
+        "median_best_improvement": 0.15527655184268951,
+        "beat_incumbent_rate": 0.99,
+        "beat_dial_teacher_rate": 0.81
+      },
+      "64": {
+        "best_rew_mean": -0.27805280685424805,
+        "best_rew_median": -0.24038633704185486,
+        "cand_mean_rew": -0.28919973969459534,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.134480282664299,
+        "median_best_improvement": 0.13595110177993774,
+        "beat_incumbent_rate": 0.99,
+        "beat_dial_teacher_rate": 0.845
+      },
+      "128": {
+        "best_rew_mean": -0.27681639790534973,
+        "best_rew_median": -0.23961937427520752,
+        "cand_mean_rew": -0.2891998291015625,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.11894422769546509,
+        "median_best_improvement": 0.11781400442123413,
+        "beat_incumbent_rate": 0.99,
+        "beat_dial_teacher_rate": 0.875
+      },
+      "256": {
+        "best_rew_mean": -0.27560627460479736,
+        "best_rew_median": -0.2388845980167389,
+        "cand_mean_rew": -0.2892172634601593,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.10295598208904266,
+        "median_best_improvement": 0.10217425227165222,
+        "beat_incumbent_rate": 0.995,
+        "beat_dial_teacher_rate": 0.905
+      },
+      "512": {
+        "best_rew_mean": -0.27472901344299316,
+        "best_rew_median": -0.23856590688228607,
+        "cand_mean_rew": -0.2892386317253113,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.08930535614490509,
+        "median_best_improvement": 0.0910862609744072,
+        "beat_incumbent_rate": 0.995,
+        "beat_dial_teacher_rate": 0.93
+      },
+      "1024": {
+        "best_rew_mean": -0.2735283076763153,
+        "best_rew_median": -0.23706254363059998,
+        "cand_mean_rew": -0.2892328202724457,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.0800338089466095,
+        "median_best_improvement": 0.08110234141349792,
+        "beat_incumbent_rate": 1.0,
+        "beat_dial_teacher_rate": 0.945
+      }
+    },
+    "warm_euler4": {
+      "32": {
+        "best_rew_mean": -0.2764357328414917,
+        "best_rew_median": -0.2378726601600647,
+        "cand_mean_rew": -0.29043489694595337,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.16143174469470978,
+        "median_best_improvement": 0.15821945667266846,
+        "beat_incumbent_rate": 1.0,
+        "beat_dial_teacher_rate": 0.875
+      },
+      "64": {
+        "best_rew_mean": -0.27432459592819214,
+        "best_rew_median": -0.2373073399066925,
+        "cand_mean_rew": -0.29049351811408997,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.13820847868919373,
+        "median_best_improvement": 0.13999255001544952,
+        "beat_incumbent_rate": 1.0,
+        "beat_dial_teacher_rate": 0.91
+      },
+      "128": {
+        "best_rew_mean": -0.27317535877227783,
+        "best_rew_median": -0.23729166388511658,
+        "cand_mean_rew": -0.2905550003051758,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.12258527427911758,
+        "median_best_improvement": 0.12100916355848312,
+        "beat_incumbent_rate": 1.0,
+        "beat_dial_teacher_rate": 0.93
+      },
+      "256": {
+        "best_rew_mean": -0.2718617022037506,
+        "best_rew_median": -0.23454003036022186,
+        "cand_mean_rew": -0.2905004024505615,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.10670055449008942,
+        "median_best_improvement": 0.10673794895410538,
+        "beat_incumbent_rate": 1.0,
+        "beat_dial_teacher_rate": 0.97
+      },
+      "512": {
+        "best_rew_mean": -0.27051714062690735,
+        "best_rew_median": -0.2322264313697815,
+        "cand_mean_rew": -0.29053178429603577,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.0935172438621521,
+        "median_best_improvement": 0.09396146237850189,
+        "beat_incumbent_rate": 1.0,
+        "beat_dial_teacher_rate": 0.98
+      },
+      "1024": {
+        "best_rew_mean": -0.26937997341156006,
+        "best_rew_median": -0.23123744130134583,
+        "cand_mean_rew": -0.29054296016693115,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.08418215066194534,
+        "median_best_improvement": 0.08407606184482574,
+        "beat_incumbent_rate": 1.0,
+        "beat_dial_teacher_rate": 0.99
+      }
+    },
+    "cold_euler2": {
+      "32": {
+        "best_rew_mean": -0.28029611706733704,
+        "best_rew_median": -0.244828999042511,
+        "cand_mean_rew": -0.2913278639316559,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.15757136046886444,
+        "median_best_improvement": 0.15508602559566498,
+        "beat_incumbent_rate": 0.93,
+        "beat_dial_teacher_rate": 0.745
+      },
+      "64": {
+        "best_rew_mean": -0.27887865900993347,
+        "best_rew_median": -0.2431081235408783,
+        "cand_mean_rew": -0.29139444231987,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.1336544007062912,
+        "median_best_improvement": 0.1352091133594513,
+        "beat_incumbent_rate": 0.945,
+        "beat_dial_teacher_rate": 0.8
+      },
+      "128": {
+        "best_rew_mean": -0.27731025218963623,
+        "best_rew_median": -0.24152779579162598,
+        "cand_mean_rew": -0.2913564443588257,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.11845037341117859,
+        "median_best_improvement": 0.11948083341121674,
+        "beat_incumbent_rate": 0.955,
+        "beat_dial_teacher_rate": 0.835
+      },
+      "256": {
+        "best_rew_mean": -0.27611586451530457,
+        "best_rew_median": -0.2389087826013565,
+        "cand_mean_rew": -0.2913980782032013,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.10244640707969666,
+        "median_best_improvement": 0.10456618666648865,
+        "beat_incumbent_rate": 0.98,
+        "beat_dial_teacher_rate": 0.865
+      },
+      "512": {
+        "best_rew_mean": -0.27521488070487976,
+        "best_rew_median": -0.23851308226585388,
+        "cand_mean_rew": -0.29139724373817444,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.08881951123476028,
+        "median_best_improvement": 0.09114647656679153,
+        "beat_incumbent_rate": 0.985,
+        "beat_dial_teacher_rate": 0.885
+      },
+      "1024": {
+        "best_rew_mean": -0.2743070125579834,
+        "best_rew_median": -0.23744456470012665,
+        "cand_mean_rew": -0.291404128074646,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.079255111515522,
+        "median_best_improvement": 0.0797724574804306,
+        "beat_incumbent_rate": 0.985,
+        "beat_dial_teacher_rate": 0.91
+      }
+    },
+    "cold_euler4": {
+      "32": {
+        "best_rew_mean": -0.27618569135665894,
+        "best_rew_median": -0.23962712287902832,
+        "cand_mean_rew": -0.29258617758750916,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.16168180108070374,
+        "median_best_improvement": 0.15824158489704132,
+        "beat_incumbent_rate": 0.985,
+        "beat_dial_teacher_rate": 0.855
+      },
+      "64": {
+        "best_rew_mean": -0.27449333667755127,
+        "best_rew_median": -0.23745891451835632,
+        "cand_mean_rew": -0.2925576865673065,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.1380397379398346,
+        "median_best_improvement": 0.138302743434906,
+        "beat_incumbent_rate": 0.985,
+        "beat_dial_teacher_rate": 0.915
+      },
+      "128": {
+        "best_rew_mean": -0.2728661298751831,
+        "best_rew_median": -0.23514987528324127,
+        "cand_mean_rew": -0.29249244928359985,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.12289450317621231,
+        "median_best_improvement": 0.12257474660873413,
+        "beat_incumbent_rate": 0.985,
+        "beat_dial_teacher_rate": 0.94
+      },
+      "256": {
+        "best_rew_mean": -0.27172237634658813,
+        "best_rew_median": -0.23232175409793854,
+        "cand_mean_rew": -0.292488694190979,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.10683990269899368,
+        "median_best_improvement": 0.10769180953502655,
+        "beat_incumbent_rate": 0.99,
+        "beat_dial_teacher_rate": 0.955
+      },
+      "512": {
+        "best_rew_mean": -0.27027907967567444,
+        "best_rew_median": -0.23115691542625427,
+        "cand_mean_rew": -0.2924900949001312,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.09375528246164322,
+        "median_best_improvement": 0.09479844570159912,
+        "beat_incumbent_rate": 0.99,
+        "beat_dial_teacher_rate": 0.965
+      },
+      "1024": {
+        "best_rew_mean": -0.26898193359375,
+        "best_rew_median": -0.2299465537071228,
+        "cand_mean_rew": -0.2924829125404358,
+        "win_rate_vs_gauss": 1.0,
+        "mean_best_improvement": 0.0845801904797554,
+        "median_best_improvement": 0.08472952991724014,
+        "beat_incumbent_rate": 0.995,
+        "beat_dial_teacher_rate": 0.99
+      }
+    }
+  }
+}

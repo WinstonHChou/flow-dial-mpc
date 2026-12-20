@@ -1,0 +1,192 @@
+# Flow-DIAL-MPC
+
+Code, trained checkpoints, benchmark sets, and evaluation artifacts for:
+
+**Can Learned Proposals Reduce the Sampling Cost of Full-Order Legged MPC? An Empirical Study of Conditional Flow-Matching Priors for DIAL-MPC**  
+Winston Wei-Han Chou (Columbia University)
+
+## Overview
+
+Full-order sampling-based MPC (DIAL-MPC) for quadruped locomotion spends ~90% of per-step wall-clock time rolling out candidate trajectories through MuJoCo/MJX. This repository investigates replacing part of the first-iteration Gaussian proposal in DIAL-MPC with conditional flow-matching (CFM) priors over 4-knot spline control sequences (`48` dimensions) for Unitree Go2 trotting.
+
+We compare two flow parameterizations injected at iteration `i = 0` with mixture fraction `rho` (keeping the remaining `1 - rho` samples Gaussian and all subsequent diffusion iterations unchanged):
+
+- **`warm_residual`**: predicts residual spline corrections around the shifted warm-start control sequence (`a = y_opt - y_prev`), conditioned on robot state, velocity command, gait phase, and `y_prev`.
+- **`cold_absolute`**: predicts absolute spline knots (`a = y_opt`) directly from state, command, and gait phase without `y_prev`.
+
+## Repository Layout
+
+```text
+flow-dial-mpc/
+├── flow_dial/                  # Core library
+│   ├── config.py               # Budget ladder (B0..B4098) and benchmark constants
+│   ├── env.py                  # Unitree Go2 MJX wrapper (supports +mass payload)
+│   ├── benchmarks.py           # Fixed 50-IC nominal and 25-IC mismatch sets
+│   ├── features.py             # State/command/gait-phase context encoding
+│   ├── flow_model.py           # Conditional MLP flow model, training, Euler sampler
+│   ├── planner.py              # Headless DIAL-MPC & Flow-DIAL batched JAX runners
+│   └── metrics.py              # Episode scoring and paired cluster bootstrap CIs
+├── scripts/                    # Experiment and plotting entry points
+│   ├── reproduce_native_trot.py
+│   ├── eval_baseline.py
+│   ├── collect_data.py
+│   ├── train_flow.py
+│   ├── eval_offline.py
+│   ├── eval_nominal.py
+│   ├── eval_mismatch.py
+│   ├── plot_baseline.py
+│   ├── plot_offline.py
+│   ├── plot_nominal.py
+│   └── plot_mismatch.py
+├── checkpoints/                # Trained flow checkpoints & training histories
+├── data/
+│   ├── benchmarks/             # nominal_50.npz, mismatch_25.npz
+│   └── results/                # Saved summaries and per-episode evaluation grids
+└── figures/                    # Generated publication figures (PNG + PDF)
+```
+
+## Setup
+
+Tested with Python 3.10, CUDA 12, and JAX 0.6.2.
+
+```bash
+conda create -n flow-dial python=3.10 -y
+conda activate flow-dial
+
+# Install JAX with CUDA support matching your system (example for CUDA 12):
+pip install "jax[cuda12]==0.6.2"
+
+# Install pinned dependencies and dial-mpc (Unitree Go2 MJX task):
+pip install -r requirements.txt
+pip install "git+https://github.com/LeCAR-Lab/dial-mpc.git@871c84f1cefbe9fa9d83a06b05ab4f0243c1a05c"
+
+# Install this package in editable mode:
+pip install -e . --no-deps
+```
+
+On unified-memory or limited-VRAM GPUs, disable XLA preallocation before running JAX scripts:
+
+```bash
+export XLA_PYTHON_CLIENT_PREALLOCATE=false
+```
+
+## Quick Reproduction of Figures
+
+All evaluation summaries, per-episode grids, and training histories are included in `data/results/` and `checkpoints/`. To regenerate all figures in `figures/`:
+
+```bash
+python -m scripts.plot_baseline
+python -m scripts.plot_offline
+python -m scripts.plot_nominal
+python -m scripts.plot_mismatch
+```
+
+## Full Experiment Reproduction
+
+### 1. Native Go2 Trot Timing Profile
+
+Reproduces the upstream Go2 trot config (`N=2048, L=2, B=4098`) and profiles per-step MJX rollout share:
+
+```bash
+python -m scripts.reproduce_native_trot
+```
+
+### 2. Gaussian DIAL-MPC Budget Sweep (Nominal 50 ICs x 3 Seeds)
+
+Evaluates the controlled Gaussian baseline across `B32` through `B4098`:
+
+```bash
+python -m scripts.eval_baseline --budgets B32,B64,B128,B256,B512,B1024,B2048,B4098
+```
+
+### 3. Teacher Data Collection & Flow Training
+
+Collect 1,000 successful teacher episodes (`N=2048, L=2`, 200k state-action pairs) and train both flow parameterizations:
+
+```bash
+python -m scripts.collect_data --target-success 1000 --out-dir data/teacher
+python -m scripts.train_flow --mode warm_residual --shard-dir data/teacher/shards --out-dir checkpoints
+python -m scripts.train_flow --mode cold_absolute --shard-dir data/teacher/shards --out-dir checkpoints
+python -m scripts.eval_offline --probe-dir data/teacher/val_probes
+```
+
+Pre-trained checkpoints are provided in `checkpoints/flow_warm_residual.pkl` and `checkpoints/flow_cold_absolute.pkl`, so steps 4 and 5 can be run directly without collecting teacher data.
+
+### 4. Nominal Flow-DIAL Evaluation (50 ICs x 3 Seeds)
+
+```bash
+# Primary warm_residual arms (rho = 0.50, 0.25, 0.75) and direct open-loop (B0):
+python -m scripts.eval_nominal --arm flow_rho50 --rho 0.50 --ckpt checkpoints/flow_warm_residual.pkl --budgets B64,B128,B256,B512,B1024,B2048
+python -m scripts.eval_nominal --arm flow_rho25 --rho 0.25 --ckpt checkpoints/flow_warm_residual.pkl --budgets B128,B512,B2048
+python -m scripts.eval_nominal --arm flow_rho75 --rho 0.75 --ckpt checkpoints/flow_warm_residual.pkl --budgets B128,B512,B2048
+python -m scripts.eval_nominal --arm direct_flow --ckpt checkpoints/flow_warm_residual.pkl --budgets B0
+
+# Cold-absolute ablation:
+python -m scripts.eval_nominal --arm flow_cold_rho50 --rho 0.50 --ckpt checkpoints/flow_cold_absolute.pkl --budgets B32,B64,B128,B512
+python -m scripts.eval_nominal --arm direct_flow_cold --ckpt checkpoints/flow_cold_absolute.pkl --budgets B0
+
+# Gaussian execute-best & diversity ablations:
+python -m scripts.eval_nominal --arm gauss_best --budgets B128,B512,B2048
+python -m scripts.eval_nominal --arm gauss_div --budgets B128,B512
+
+# Merge shards and compute paired cluster-bootstrap CIs against B4098 Gaussian:
+python -m scripts.eval_nominal --merge-only
+```
+
+### 5. Zero-Retrain `+5 kg` Payload Mismatch Evaluation (25 ICs x 3 Seeds)
+
+Two regimes are evaluated using the nominal-trained checkpoints unchanged:
+- `prior_shift`: both planner model and plant carry `+5 kg` (tests proposal distribution shift).
+- `model_error`: planner assumes nominal `0 kg` mass while the plant carries `+5 kg` (tests sim-to-real dynamics mismatch).
+
+```bash
+for regime in prior_shift model_error; do
+  python -m scripts.eval_mismatch --regime $regime --arm gauss --budgets B64,B128,B256,B512,B1024,B2048,B4098
+  python -m scripts.eval_mismatch --regime $regime --arm flow_rho50 --rho 0.50 --ckpt checkpoints/flow_warm_residual.pkl --budgets B64,B128,B256,B512,B1024,B2048
+  python -m scripts.eval_mismatch --regime $regime --arm flow_cold_rho50 --rho 0.50 --ckpt checkpoints/flow_cold_absolute.pkl --budgets B64,B128,B256,B512,B1024,B2048
+  python -m scripts.eval_mismatch --regime $regime --arm flow_rho25 --rho 0.25 --ckpt checkpoints/flow_warm_residual.pkl --budgets B128
+  python -m scripts.eval_mismatch --regime $regime --arm flow_rho75 --rho 0.75 --ckpt checkpoints/flow_warm_residual.pkl --budgets B128
+  python -m scripts.eval_mismatch --regime $regime --arm flow_rho100 --rho 1.00 --ckpt checkpoints/flow_warm_residual.pkl --budgets B128
+  python -m scripts.eval_mismatch --regime $regime --arm direct_flow --ckpt checkpoints/flow_warm_residual.pkl --budgets B0
+  python -m scripts.eval_mismatch --regime $regime --arm direct_flow_cold --ckpt checkpoints/flow_cold_absolute.pkl --budgets B0
+done
+python -m scripts.eval_mismatch --merge-only
+```
+
+## Summary of Main Results
+
+### Nominal Tracking (`50 ICs x 3 seeds`, `150` episodes per cell)
+
+| Method | Budget | Success (%) | Penalized RMSE (m/s) | Step Time (ms) |
+| :--- | :--- | ---: | ---: | ---: |
+| Gaussian DIAL | `B4098` | 96.0 | 0.0662 | 61.07 |
+| Gaussian DIAL | `B256` | 80.0 | 0.1100 | 28.97 |
+| Gaussian DIAL | `B64` | 34.7 | 0.2252 | 26.54 |
+| Gaussian DIAL | `B32` | 12.0 | 0.2974 | 26.18 |
+| Flow-DIAL (`warm_residual`, `rho=0.50`) | `B256` | 99.3 | 0.0645 | 29.71 |
+| Flow-DIAL (`warm_residual`, `rho=0.50`) | `B64` | 97.3 | 0.0746 | 26.62 |
+| Flow-DIAL (`cold_absolute`, `rho=0.50`) | `B128` | 100.0 | 0.0629 | 27.65 |
+| Flow-DIAL (`cold_absolute`, `rho=0.50`) | `B32` | 100.0 | 0.0642 | 26.87 |
+| Direct Flow (`warm_residual`, open-loop) | `B0` | 6.0 | 0.3236 | 2.08 |
+| Direct Flow (`cold_absolute`, open-loop) | `B0` | 85.3 | 0.1063 | 2.32 |
+
+### `+5 kg` Payload Mismatch (`25 ICs x 3 seeds`, `75` episodes per cell, zero retraining)
+
+| Regime | Method | `B64` Succ (%) | `B512` Succ (%) | `B2048` Succ (%) | `B2048` penRMSE (m/s) |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| `prior_shift` | Gaussian DIAL | 22.7 | 86.7 | 96.0 | 0.0668 |
+| `prior_shift` | Flow-DIAL (`warm_residual`, `rho=0.50`) | 89.3 | 96.0 | 98.7 | 0.0666 |
+| `prior_shift` | Flow-DIAL (`cold_absolute`, `rho=0.50`) | 96.0 | 94.7 | 98.7 | 0.0661 |
+| `model_error` | Gaussian DIAL | 2.7 | 54.7 | 84.0 | 0.0894 |
+| `model_error` | Flow-DIAL (`warm_residual`, `rho=0.50`) | 78.7 | 96.0 | 98.7 | 0.0600 |
+| `model_error` | Flow-DIAL (`cold_absolute`, `rho=0.50`) | 80.0 | 93.3 | 96.0 | 0.0666 |
+
+Direct open-loop flow (`B0`, `cold_absolute`) drops to `30.7%` (`prior_shift`) and `29.3%` (`model_error`), demonstrating the role of online MJX refinement under dynamics shift.
+
+## Acknowledgments
+
+Built on [DIAL-MPC](https://github.com/LeCAR-Lab/dial-mpc) (Xue et al., 2024) and [MuJoCo / MJX](https://mujoco.org/).
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

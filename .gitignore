@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+build/
+dist/
+.jax_cache/
+.pytest_cache/
+.DS_Store
+
+# Large teacher data and intermediate evaluation shards
+data/teacher/
+data/results/shards_*/
+*.partial.npz
+*.tmp.npz
+*.log
