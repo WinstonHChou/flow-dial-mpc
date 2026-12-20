@@ -6,6 +6,9 @@ Author: Winston Chou (wc2975)
 import argparse
 from dataclasses import dataclass
 import os
+import shutil
+import subprocess
+import tempfile
 import threading
 import time
 from typing import Callable, Dict, List, Optional, Tuple
@@ -21,6 +24,7 @@ import jax.numpy as jnp
 import mujoco
 import mujoco.viewer
 import numpy as np
+from PIL import Image, ImageDraw, ImageFont
 
 from dial_mpc.utils.io_utils import get_model_path
 from flow_dial.benchmarks import ensure_benchmark_sets, load_benchmark_set
@@ -307,9 +311,11 @@ def update_scene_overlays(
     frame: int,
     extra_mass_kg: float,
     show_arrows: bool,
+    clear: bool = True,
 ):
-    """Populate `viewer.user_scn` with velocity arrows, payload box, and failure marker (wc2975)."""
-    scn.ngeom = 0
+    """Populate a MuJoCo scene with velocity arrows, payload box, and failure marker (wc2975)."""
+    if clear:
+        scn.ngeom = 0
     torso_pos = mj_data.xpos[base_id].astype(np.float64)
     torso_mat = mj_data.xmat[base_id].reshape(3, 3).astype(np.float64)
     ident_mat = np.eye(3, dtype=np.float64).ravel()
@@ -383,6 +389,154 @@ def update_scene_overlays(
             np.array([0.95, 0.15, 0.15, 0.92], dtype=np.float32),
         )
         scn.ngeom += 1
+
+
+def _load_hud_fonts():
+    """Load clean sans-serif fonts for GIF HUD overlays, falling back to Pillow defaults."""
+    bold_candidates = (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    )
+    reg_candidates = (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    )
+    font_bold = ImageFont.load_default()
+    font_reg = ImageFont.load_default()
+    for p in bold_candidates:
+        if os.path.isfile(p):
+            font_bold = ImageFont.truetype(p, 11)
+            break
+    for p in reg_candidates:
+        if os.path.isfile(p):
+            font_reg = ImageFont.truetype(p, 10)
+            break
+    return font_bold, font_reg
+
+
+def render_episode_gif(
+    mj_model: mujoco.MjModel,
+    mj_data: mujoco.MjData,
+    base_id: int,
+    ep: EpisodeRollout,
+    regime: str,
+    extra_mass_kg: float,
+    dt_sim: float,
+    out_path: str,
+    width: int = 440,
+    height: int = 310,
+    fps: int = 25,
+    show_arrows: bool = True,
+):
+    """Render an episode rollout offscreen with MuJoCo + HUD banner and save as a GIF (wc2975)."""
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
+    stride = max(1, int(round((1.0 / dt_sim) / fps)))
+    actual_fps = (1.0 / dt_sim) / stride
+
+    cam = mujoco.MjvCamera()
+    cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
+    cam.trackbodyid = base_id
+    cam.distance = 2.45
+    cam.elevation = -22.0
+    cam.azimuth = 135.0
+
+    font_bold, font_reg = _load_hud_fonts()
+    regime_label = {
+        "nominal": "Nominal (0 kg)",
+        "prior_shift": "Prior Shift (+5 kg both)",
+        "model_error": "Model Error (+5 kg robot, 0 kg model)",
+    }[regime]
+
+    m = ep.metrics
+    survived = m["survived"] > 0.5
+    fail_step = int(m["first_fail_step"])
+
+    renderer = mujoco.Renderer(mj_model, height=height, width=width)
+    frames: List[Image.Image] = []
+    try:
+        for frame in range(0, len(ep.qpos), stride):
+            mj_data.qpos[:] = ep.qpos[frame]
+            mj_data.qvel[:] = ep.qvel[frame]
+            mj_data.time = frame * dt_sim
+            mujoco.mj_forward(mj_model, mj_data)
+
+            renderer.update_scene(mj_data, camera=cam)
+            update_scene_overlays(
+                renderer.scene,
+                mj_data,
+                base_id,
+                ep,
+                frame,
+                extra_mass_kg,
+                show_arrows,
+                clear=False,
+            )
+            rgb = renderer.render()
+            img = Image.fromarray(rgb)
+            draw = ImageDraw.Draw(img, "RGBA")
+
+            # Semi-transparent top HUD bar with policy, regime, and live tracking status.
+            draw.rectangle([(0, 0), (width, 36)], fill=(12, 16, 24, 195))
+            title = f"{ep.policy.label} [{ep.budget_label}]"
+            draw.text((7, 4), title, fill=(245, 248, 255, 255), font=font_bold)
+
+            step_idx = min(max(frame - 1, 0), len(ep.vb) - 1)
+            t_sec = frame * dt_sim
+            vx_act = ep.vb[step_idx, 0]
+            vx_tar = ep.vel_tar[step_idx, 0]
+            if not survived and frame >= fail_step:
+                status_txt = f"FAIL @ {fail_step * dt_sim:.2f}s"
+                status_col = (255, 95, 95, 255)
+            else:
+                status_txt = f"RMSE {m['raw_rmse']:.3f} m/s"
+                status_col = (120, 235, 145, 255) if m["success"] > 0.5 else (255, 210, 95, 255)
+
+            sub = f"{regime_label} | t={t_sec:.2f}s | vx={vx_act:+.2f}/{vx_tar:+.2f}"
+            draw.text((7, 20), sub, fill=(195, 210, 225, 255), font=font_reg)
+
+            bbox = draw.textbbox((0, 0), status_txt, font=font_bold)
+            tw = bbox[2] - bbox[0]
+            draw.text((width - tw - 7, 4), status_txt, fill=status_col, font=font_bold)
+            frames.append(img)
+    finally:
+        renderer.close()
+
+    if shutil.which("ffmpeg"):
+        with tempfile.TemporaryDirectory() as tmp:
+            for idx, im in enumerate(frames):
+                im.save(os.path.join(tmp, f"f_{idx:04d}.png"))
+            pal = os.path.join(tmp, "palette.png")
+            inp = os.path.join(tmp, "f_%04d.png")
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-loglevel", "error",
+                    "-framerate", f"{actual_fps:.2f}", "-i", inp,
+                    "-vf", "palettegen=max_colors=80:stats_mode=diff",
+                    pal,
+                ],
+                check=True,
+            )
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-loglevel", "error",
+                    "-framerate", f"{actual_fps:.2f}", "-i", inp, "-i", pal,
+                    "-lavfi", "paletteuse=dither=bayer:bayer_scale=2",
+                    out_path,
+                ],
+                check=True,
+            )
+    else:
+        dur_ms = int(round(1000.0 / actual_fps))
+        frames[0].save(
+            out_path,
+            save_all=True,
+            append_images=frames[1:],
+            duration=dur_ms,
+            loop=0,
+            optimize=True,
+        )
+    size_kb = os.path.getsize(out_path) / 1024.0
+    print(f"  Saved GIF: {out_path} ({len(frames)} frames @ {actual_fps:.0f} fps, {size_kb:.0f} KB)", flush=True)
 
 
 def print_controls_and_status(
@@ -489,6 +643,15 @@ def main():
         action="store_true",
         help="Run rollouts and MuJoCo forward-kinematics check without opening a GUI window.",
     )
+    parser.add_argument(
+        "--save-gif-dir",
+        type=str,
+        default="",
+        help="If set, render each selected policy on --ic-idx to a GIF in this directory and exit.",
+    )
+    parser.add_argument("--gif-width", type=int, default=384)
+    parser.add_argument("--gif-height", type=int, default=272)
+    parser.add_argument("--gif-fps", type=int, default=17)
     args = parser.parse_args()
 
     bench_cfg = ControlledBenchmarkConfig()
@@ -526,7 +689,7 @@ def main():
         n_avg_direct=args.n_avg_direct,
     )
 
-    if args.preload or args.no_viewer:
+    if args.preload or args.no_viewer or args.save_gif_dir:
         print(
             f"\nPre-rolling out {len(policies)} policies | suite={suite_name} IC #{args.ic_idx} | "
             f"regime={args.regime} | budget={budget.name} | seed={args.seed}"
@@ -542,6 +705,26 @@ def main():
     mj_model.opt.timestep = bench_cfg.dt
     mj_data = mujoco.MjData(mj_model)
     base_id = mujoco.mj_name2id(mj_model, mujoco.mjtObj.mjOBJ_BODY, "base")
+
+    if args.save_gif_dir:
+        for p in policies:
+            ep = engine.get_rollout(p, args.ic_idx)
+            fname = f"{args.regime}_ic{args.ic_idx}_{ep.budget_label}_{p.name}.gif"
+            render_episode_gif(
+                mj_model=mj_model,
+                mj_data=mj_data,
+                base_id=base_id,
+                ep=ep,
+                regime=args.regime,
+                extra_mass_kg=engine.extra_mass_kg,
+                dt_sim=bench_cfg.dt,
+                out_path=os.path.join(args.save_gif_dir, fname),
+                width=args.gif_width,
+                height=args.gif_height,
+                fps=args.gif_fps,
+                show_arrows=not args.no_arrows,
+            )
+        return
 
     if args.no_viewer:
         scn = mujoco.MjvScene(mj_model, maxgeom=64)

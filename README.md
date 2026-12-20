@@ -48,7 +48,7 @@ flow-dial-mpc/
 │   ├── benchmarks/             # nominal_50.npz, mismatch_25.npz (frozen IC sets)
 │   ├── results/                # Saved summaries and per-episode evaluation grids
 │   └── teacher/                # Teacher shards + val_probes (bundled in .tgz; gitignored on GitHub)
-├── figures/                    # Generated publication figures (PNG + PDF)
+├── figures/                    # Generated publication figures (PNG + PDF) and MuJoCo demo GIFs (demos/)
 ├── Dockerfile                  # CUDA 12 multi-arch image (amd64 / arm64)
 └── docker-compose.yml          # GPU-enabled container launcher (headless `flow-dial` & X11 `flow-dial-gui`)
 ```
@@ -188,7 +188,32 @@ python -m scripts.plot_mismatch
 
 ## Interactive MuJoCo Policy Viewer
 
-`scripts/visualize_mujoco.py` launches a live `mujoco.viewer` window to inspect any policy (`gauss`, `gauss_best`, `flow_rho25`, `flow_rho50`, `flow_rho75`, `flow_rho100`, `flow_cold_rho50`, `direct_flow`, `direct_flow_cold`) on the frozen benchmark initial conditions (`nominal_50.npz` or `mismatch_25.npz`) under `nominal`, `prior_shift`, or `model_error` regimes. Policies are rolled out in MJX on demand and cached in memory so switching policies or revisiting ICs is instantaneous.
+`scripts/visualize_mujoco.py` launches a live `mujoco.viewer` window (or exports offscreen GIFs via `--save-gif-dir`) to inspect any policy (`gauss`, `gauss_best`, `flow_rho25`, `flow_rho50`, `flow_rho75`, `flow_rho100`, `flow_cold_rho50`, `direct_flow`, `direct_flow_cold`) on the frozen benchmark initial conditions (`nominal_50.npz` or `mismatch_25.npz`) under `nominal`, `prior_shift`, or `model_error` regimes. Policies are rolled out in MJX on demand and cached in memory so switching policies or revisiting ICs is instantaneous.
+
+### Example Rollouts (`--suite nominal --budget B256 --ic-idx 3`)
+
+High-speed forward turn command (`vx = +0.845 m/s`, `vy = -0.066 m/s`, `wz = -0.640 rad/s`, `seed = 0`). Green arrow = commanded planar velocity, blue arrow = actual planar velocity, orange torso box = `+5 kg` payload, red sphere = termination detected.
+
+**Nominal (`0 kg` plant & planner):**
+
+| Gaussian DIAL (`B256`) | Flow-DIAL Warm (`B256`, `rho=0.50`) | Flow-DIAL Cold (`B256`, `rho=0.50`) | Direct Flow Warm (`B0`, open-loop) | Direct Flow Cold (`B0`, open-loop) |
+| :---: | :---: | :---: | :---: | :---: |
+| ![Nominal Gaussian DIAL B256](figures/demos/nominal_ic3_B256_gauss.gif) | ![Nominal Flow-DIAL Warm B256](figures/demos/nominal_ic3_B256_flow_rho50.gif) | ![Nominal Flow-DIAL Cold B256](figures/demos/nominal_ic3_B256_flow_cold_rho50.gif) | ![Nominal Direct Flow Warm B0](figures/demos/nominal_ic3_B0_direct_flow.gif) | ![Nominal Direct Flow Cold B0](figures/demos/nominal_ic3_B0_direct_flow_cold.gif) |
+
+**Model Error (`+5 kg` robot, `0 kg` planner & untrained nominal prior):**
+
+| Gaussian DIAL (`B256`) | Flow-DIAL Warm (`B256`, `rho=0.50`) | Flow-DIAL Cold (`B256`, `rho=0.50`) | Direct Flow Warm (`B0`, open-loop) | Direct Flow Cold (`B0`, open-loop) |
+| :---: | :---: | :---: | :---: | :---: |
+| ![Model Error Gaussian DIAL B256](figures/demos/model_error_ic3_B256_gauss.gif) | ![Model Error Flow-DIAL Warm B256](figures/demos/model_error_ic3_B256_flow_rho50.gif) | ![Model Error Flow-DIAL Cold B256](figures/demos/model_error_ic3_B256_flow_cold_rho50.gif) | ![Model Error Direct Flow Warm B0](figures/demos/model_error_ic3_B0_direct_flow.gif) | ![Model Error Direct Flow Cold B0](figures/demos/model_error_ic3_B0_direct_flow_cold.gif) |
+
+To regenerate these GIFs headlessly (works locally or via `docker compose run --rm flow-dial ...`):
+
+```bash
+python -m scripts.visualize_mujoco --regime nominal --suite nominal --budget B256 --ic-idx 3 \
+  --policies default --save-gif-dir figures/demos
+python -m scripts.visualize_mujoco --regime model_error --suite nominal --budget B256 --ic-idx 3 \
+  --policies default --save-gif-dir figures/demos
+```
 
 ### Option A: Docker (Docker Compose or `docker run` with X11 Forwarding)
 
@@ -281,7 +306,7 @@ All experiment scripts live in `scripts/` and are invoked as Python modules (`py
 | 8c | `scripts/plot_nominal.py` | Generate Fig. 4 (nominal curves/Pareto) & Fig. 5 (ablations) | `--baseline-json` (`data/results/baseline_dial.json`), `--nominal-json` (`data/results/nominal_summary.json`), `--primary-arm` (`flow_rho50`), `--fig-dir` (`figures`) |
 | 8d | `scripts/plot_mismatch.py` | Generate Fig. 6 (`+5 kg` payload mismatch 2×2 grid) | `--mismatch-json` (`data/results/mismatch_summary.json`), `--flow-arm` (`flow_rho50`), `--fig-dir` (`figures`) |
 | 9 | `scripts/verify_repro.py` | Verify artifact completeness & 79-cell 95% CI overlap | `--mode` (`smoke`\|`eval`\|`full`, required), `--out-dir` (required), `--ref-dir` (`data/results`) |
-| Opt | `scripts/visualize_mujoco.py` | Interactive MuJoCo 3D viewer for selectable policies on benchmark ICs | `--policies` (`default`\|`all`\|comma list), `--regime` (`nominal`\|`prior_shift`\|`model_error`), `--suite` (`auto`\|`nominal`\|`mismatch`), `--ic-idx` (`0`), `--budget` (`B256`), `--seed` (`0`), `--warm-ckpt`, `--cold-ckpt`, `--euler-steps` (`4`), `--preload`, `--speed` (`1.0`), `--no-loop`, `--no-arrows`, `--list-ics`, `--no-viewer` |
+| Opt | `scripts/visualize_mujoco.py` | Interactive MuJoCo 3D viewer & GIF exporter for selectable policies on benchmark ICs | `--policies` (`default`\|`all`\|comma list), `--regime` (`nominal`\|`prior_shift`\|`model_error`), `--suite` (`auto`\|`nominal`\|`mismatch`), `--ic-idx` (`0`), `--budget` (`B256`), `--seed` (`0`), `--warm-ckpt`, `--cold-ckpt`, `--euler-steps` (`4`), `--preload`, `--speed` (`1.0`), `--no-loop`, `--no-arrows`, `--list-ics`, `--no-viewer`, `--save-gif-dir`, `--gif-width` (`384`), `--gif-height` (`272`), `--gif-fps` (`17`) |
 
 ## Full Experiment Reproduction
 
