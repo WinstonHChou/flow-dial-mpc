@@ -5,6 +5,8 @@ Code, trained checkpoints, benchmark sets, and evaluation artifacts for:
 **Can Learned Proposals Reduce the Sampling Cost of Full-Order Legged MPC? An Empirical Study of Conditional Flow-Matching Priors for DIAL-MPC**  
 Winston Wei-Han Chou (UNI: `wc2975`, Columbia University)
 
+**Presentation Video (3 min):** https://youtu.be/Xa1A3C4fFEc
+
 ## Overview
 
 Full-order sampling-based MPC (DIAL-MPC) for quadruped locomotion spends ~90.5% of per-step wall-clock time rolling out candidate trajectories through MuJoCo/MJX. This repository investigates replacing part of the first-iteration Gaussian proposal in DIAL-MPC with conditional optimal-transport flow-matching (OT-CFM) priors over the 3 free future knots (`36` dimensions) of the 4-knot spline control sequence (`Hnode = 3`, `12` joints) for Unitree Go2 trotting.
